@@ -1,3 +1,6 @@
 node_modules/
 dist/
 *.tgz
+
+# DSHA 插件安装器生成的运行时清单（含本机路径与树哈希），不入仓库
+.dsha-dependencies.json
