@@ -7,8 +7,10 @@ import { IdMap } from '../lib/store/idmap.mjs';
 import { TaskLock } from '../lib/store/lock.mjs';
 import { TaskProgress } from '../lib/store/progress.mjs';
 import { mkdirSync, rmSync, statSync } from 'node:fs';
+import { ensureFixtures } from './fixtures.mjs';
 
-const ZIP = '/storage/emulated/0/Download/Browser/deepseek_data-2026-11-19.zip';
+const FIX = ensureFixtures();
+const ZIP = FIX.official;
 const ROOT = '/tmp/test-export-root';
 const DATA = '/tmp/test-export-data';
 const OUT = '/tmp/test-export-out/sessions.zip';
@@ -32,7 +34,7 @@ const services = {
   persistence, idmap, lock, progress, sessionQuery: undefined,
   params: { batchSize: 120 },
   resolveCwd: () => '/tmp/test-export-root',
-  presetId: 'dsh-session-history',
+  presetIdFor: () => 'ptc',
 };
 
 const imp = await runImport({ zipPath: ZIP, selectedIds: picked.map(p => p.originId), services });

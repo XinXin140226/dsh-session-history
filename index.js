@@ -17,8 +17,6 @@ import { checkLatest, downloadAsset, installPackage, inspectInstall, compareVers
 import { readFileSync } from 'node:fs';
 
 export const Config = Schema.object({
-  // 导入会话记录哪个预设；关闭则记录官方 minimal，恢复后不带联网搜索
-  searchPreset: Schema.boolean().default(true),
   // 时间策略：保留原始时间，或统一改写为导入时间
   timeStrategy: Schema.union(['original', 'import-time']).default('original'),
   // 导入时在会话开头写入来源说明
@@ -31,17 +29,19 @@ export const Config = Schema.object({
   tier: Schema.union(['auto', 'low', 'mid', 'high']).default('auto'),
   // 插件数据目录，缺省落在 DSH 主目录下
   dataDir: Schema.string(),
+  // 导出目录。必须是设备桥允许导出的位置：/root/.dsh 属凭据区，落不了手机
+  exportDir: Schema.string(),
 });
 
 // 路由挂在 connection 服务上。声明依赖，Cordis 会等它就绪再激活插件，
 // 避免开机时抢先激活、路由注册不上又不再重试。
 export const inject = ['connection'];
 
-const PRESET_WITH_SEARCH = 'dsh-session-history';
-const PRESET_PLAIN = 'minimal';
-const PRESET_STANDARD = 'standard';
-// 导入时可选的预设，界面与路由共用同一份
-const PRESETS = new Set([PRESET_WITH_SEARCH, PRESET_PLAIN, PRESET_STANDARD]);
+// 导入会话默认记录的预设：官方包用官方 minimal，插件自己的包用官方 ptc。
+// 可选范围不写死，取宿主 agentPresets 的实时 roster（见 readModes）。
+const MODE_DEFAULT = { deepseek: 'minimal', exchange: 'ptc' };
+// roster 缓存时长：30 秒，够界面连续打开几个包
+const MODE_TTL_MS = 30_000;
 
 // 当前版本与安装形态，更新功能要用
 const VERSION = (() => {
@@ -76,7 +76,8 @@ export async function apply(ctx, config) {
   const dshHome = process.env.DSH_HOME ?? join(homedir(), '.dsh');
   const dataDir = config.dataDir ?? join(dshHome, 'plugin-data', 'dsh-session-history');
   const importCwd = join(dataDir, 'workspace');
-  const exportsDir = join(dataDir, 'exports');
+  // 导出落在凭据区外，手机端才能经设备桥落盘与分享
+  const exportsDir = config.exportDir ?? join(homedir(), 'Documents', 'dsh-session-history');
   const cacheDir = join(dshHome, 'cache', 'attachments');
   const cacheStamp = join(dataDir, 'cache-clean.stamp');
   const uploadDir = join(dataDir, 'uploads');
@@ -124,6 +125,64 @@ export async function apply(ctx, config) {
     }
   } catch { /* 表坏了就不兜底 */ }
 
+  // 导入模式不写死：读宿主 agentPresets 的 roster，并过滤加载失败的条目
+  let modesCache = { at: 0, rows: [] };
+  const readModes = async () => {
+    if (Date.now() - modesCache.at < MODE_TTL_MS) return modesCache.rows;
+    let rows = [];
+    try {
+      const reg = ctx.get?.('agentPresets');
+      if (reg?.list) {
+        rows = (await reg.list())
+          .filter(r => r && typeof r.id === 'string' && r.id !== '' && r.broken === undefined)
+          .map(r => ({ id: r.id, name: r.name ?? r.id, description: r.description ?? '', order: r.order ?? 0 }));
+      }
+    } catch (e) {
+      ctx.logger?.warn?.('session history: 读不到预设 roster：%s', String(e?.message ?? e));
+    }
+    modesCache = { at: Date.now(), rows };
+    return rows;
+  };
+  // 默认模式：官方包极简、插件包 ptc；这个 id 不在 roster 里就退回 roster 第一个
+  const defaultModeFor = (kind, rows = modesCache.rows) => {
+    const want = MODE_DEFAULT[kind] ?? MODE_DEFAULT.deepseek;
+    if (rows.some(r => r.id === want)) return want;
+    return rows[0]?.id;
+  };
+  // 工作区列表：给导入面板选目标用
+  const workspaceRows = async () => {
+    const reg = ctx.get?.('workspaceRegistry');
+    if (!reg?.list) return [];
+    try {
+      return reg.list().map(ws => ({
+        id: String(ws.id),
+        path: ws.path,
+        title: ws.title,
+        sessionCount: (ws.sessionIds ?? []).length,
+        updatedAt: ws.updatedAt,
+      }));
+    } catch (e) {
+      ctx.logger?.warn?.('session history: 读不到工作区：%s', String(e?.message ?? e));
+      return [];
+    }
+  };
+  // 导入完成后把会话登记进工作区；失败只算警告，会话已经在盘上了
+  const attachWorkspace = async (sessionId, cwd) => {
+    const reg = ctx.get?.('workspaceRegistry');
+    if (!reg?.list) return { ok: false, reason: '这个 profile 没有工作区服务' };
+    try {
+      let ws = typeof reg.resolveByPath === 'function' ? await reg.resolveByPath(cwd) : undefined;
+      if (ws === undefined && typeof reg.create === 'function') ws = await reg.create(cwd);
+      if (ws === undefined) return { ok: false, reason: '没找到也没建成对应工作区' };
+      await ws.attachSession(sessionId);
+      return { ok: true, id: String(ws.id) };
+    } catch (e) {
+      return { ok: false, reason: String(e?.message ?? e) };
+    }
+  };
+  // 开机先读一次，导入时默认值才有得选
+  await readModes();
+
   const services = {
     persistence,
     sessionQuery,
@@ -131,11 +190,9 @@ export async function apply(ctx, config) {
     lock,
     progress,
     params,
-    presetId: config.searchPreset ? PRESET_WITH_SEARCH : PRESET_PLAIN,
-    // 官方包固定极简；插件包默认按设置走，导入时可临时改
-    presetIdFor: (kind) => (kind === 'exchange'
-      ? (config.searchPreset ? PRESET_WITH_SEARCH : PRESET_PLAIN)
-      : PRESET_PLAIN),
+    // 官方包默认极简，插件自己的包默认 ptc；导入时可临时改
+    presetIdFor: (kind) => defaultModeFor(kind),
+    attachWorkspace,
     timeStrategy: config.timeStrategy,
     includeToolLine: config.toolSummary !== 'off',
     toolSummary: config.toolSummary,
@@ -165,10 +222,15 @@ export async function apply(ctx, config) {
       if (progress.get().running) throw new Error('已有任务在跑');
       const runServices = { ...services };
       if (options.withImages === true) runServices.withImages = true;
-      // 两种包都允许临时改预设，区别只在默认值
-      if (typeof options.presetId === 'string' && PRESETS.has(options.presetId)) {
+      // 两种包都允许临时改模式，区别只在默认值；取值已由路由按 roster 校验
+      if (typeof options.presetId === 'string' && options.presetId !== '') {
         const chosen = options.presetId;
         runServices.presetIdFor = () => chosen;
+      }
+      // 工作区选了就整批落到那里（路径已由路由校验并 realpath 归一）
+      if (typeof options.workspacePath === 'string' && options.workspacePath !== '') {
+        const chosenCwd = options.workspacePath;
+        runServices.resolveCwd = () => chosenCwd;
       }
       const promise = runImport({ zipPath, selectedIds, services: runServices })
         .then((r) => {
@@ -299,7 +361,6 @@ export async function apply(ctx, config) {
         throw new Error('当前 profile 不能保存配置，请在插件设置里手动修改');
       }
       const merged = {
-        searchPreset: config.searchPreset,
         timeStrategy: config.timeStrategy,
         provenance: config.provenance,
         toolSummary: config.toolSummary,
@@ -309,7 +370,13 @@ export async function apply(ctx, config) {
       };
       await editor.edit(entry, () => merged);
     },
-    presets: [...PRESETS],
+    modes: () => readModes(),
+    hasMode: async (id) => (await readModes()).some(r => r.id === id),
+    async defaultModes() {
+      const rows = await readModes();
+      return { deepseek: defaultModeFor('deepseek', rows), exchange: defaultModeFor('exchange', rows), rows };
+    },
+    workspaces: () => workspaceRows(),
     version: VERSION,
     // 检查更新：唯一联网入口
     async updateCheck() {
@@ -347,7 +414,6 @@ export async function apply(ctx, config) {
       return { ok: true, from: VERSION, to: info.version, bytes: got.bytes, sha256: got.sha256, command: installed.command, restartRequired: true };
     },
     config: {
-      searchPreset: config.searchPreset,
       timeStrategy: config.timeStrategy,
       toolSummary: config.toolSummary,
       images: config.images,

@@ -8,8 +8,10 @@ import { IdMap } from '../lib/store/idmap.mjs';
 import { TaskLock } from '../lib/store/lock.mjs';
 import { TaskProgress } from '../lib/store/progress.mjs';
 import { mkdirSync, rmSync } from 'node:fs';
+import { ensureFixtures } from './fixtures.mjs';
 
-const ZIP = '/storage/emulated/0/Download/Browser/deepseek_data-2026-11-19.zip';
+const FIX = ensureFixtures();
+const ZIP = FIX.official;
 const ROOT = '/tmp/test-import-root';
 const DATA = '/tmp/test-import-data';
 const COUNT = 10;
@@ -38,7 +40,7 @@ const services = {
   persistence, idmap, lock, progress,
   params: { batchSize: 120 },
   resolveCwd: () => '/tmp/test-import-root',
-  presetId: 'dsh-session-history',
+  presetIdFor: () => 'minimal',
   timeStrategy: 'original',
   includeToolLine: true,
 };
@@ -92,7 +94,7 @@ const cancelledIds = catalog
   .map(c => c.originId);
 const before = idmap.size();
 const task = runImport({ zipPath: ZIP, selectedIds: cancelledIds, services });
-setTimeout(() => progress.cancel(), 120);
+setTimeout(() => progress.cancel(), 60);
 const s3 = await task;
 const after = idmap.size();
 const cancelOk = s3.imported < cancelledIds.length && (after - before) === s3.imported;

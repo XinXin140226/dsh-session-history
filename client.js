@@ -16,6 +16,7 @@ window.__ModuleLoader__.load({
       status: 'api/session-history.status',
       cancel: 'api/session-history.cancel',
       sessions: 'api/session-history.sessions',
+      workspaces: 'api/session-history.workspaces',
       export: 'api/session-history.export',
       download: 'api/session-history.download',
       markdown: 'api/session-history.markdown',
@@ -58,6 +59,15 @@ window.__ModuleLoader__.load({
       try { return String(globalThis.location?.origin ?? ''); } catch { return ''; }
     })();
     const apiUrl = (path) => `${ORIGIN}/${String(path).replace(/^\/+/, '')}`;
+
+    // 上次选的导入工作区存在 localStorage：写配置会重启插件，没必要
+    const PREF_WORKSPACE = 'dsh-session-history.workspace';
+    function readPref() {
+      try { return globalThis.localStorage?.getItem(PREF_WORKSPACE) ?? ''; } catch { return ''; }
+    }
+    function writePref(value) {
+      try { globalThis.localStorage?.setItem(PREF_WORKSPACE, value); } catch { /* 存不了就算了 */ }
+    }
 
     async function getJson(path) {
       const res = await fetch(apiUrl(path), { headers: { accept: 'application/json' } });
@@ -162,6 +172,10 @@ window.__ModuleLoader__.load({
       const [result, setResult] = useState(null);
       const [withImages, setWithImages] = useState(false);
       const [presetId, setPresetId] = useState('');
+      const [modes, setModes] = useState([]);
+      const [workspaces, setWorkspaces] = useState([]);
+      const [workspacePath, setWorkspacePath] = useState(() => readPref());
+      const [customPath, setCustomPath] = useState('');
       const PAGE = 60;
 
       useEffect(() => {
@@ -169,17 +183,26 @@ window.__ModuleLoader__.load({
           setZips(d.zips ?? []);
           if ((d.zips ?? []).length > 0) setZipPath(d.zips[0].path);
         }).catch(() => {});
+        getJson(API.workspaces).then((d) => {
+          const list = d.workspaces ?? [];
+          setWorkspaces(list);
+          setWorkspacePath((prev) => (prev !== '' && list.some(w => w.path === prev) ? prev : (list[0]?.path ?? '')));
+        }).catch(() => {});
       }, []);
 
       const loadCatalog = useCallback(async (p) => {
         setBusy(true); setError(''); setResult(null);
         try {
           const d = await postJson(API.catalog, { zipPath: p });
-          setRows(d.rows ?? []);
+          const got = d.rows ?? [];
+          setRows(got);
           setPicked(new Set());
           setPage(0);
-          // 默认值随包类型：官方包极简，插件包带搜索
-          setPresetId((d.rows ?? [])[0]?.kind === 'exchange' ? 'dsh-session-history' : 'minimal');
+          setModes(d.modes ?? []);
+          // 默认值随包类型：官方包极简，插件自己的包 ptc
+          setPresetId(got[0]?.kind === 'exchange'
+            ? (d.defaults?.exchange ?? '')
+            : (d.defaults?.deepseek ?? ''));
         } catch (e) { setError(e.message); }
         finally { setBusy(false); }
       }, []);
@@ -228,7 +251,11 @@ window.__ModuleLoader__.load({
       const start = async () => {
         setError(''); setResult(null);
         try {
-          await postJson(API.import, { zipPath, ids: [...picked], withImages, ...(presetId ? { presetId } : {}) });
+          await postJson(API.import, {
+            zipPath, ids: [...picked], withImages,
+            ...(presetId ? { presetId } : {}),
+            ...(workspacePath ? { workspacePath } : {}),
+          });
         } catch (e) { setError(e.message); }
       };
 
@@ -348,21 +375,51 @@ window.__ModuleLoader__.load({
             h('button', { style: s.btn(), disabled: page + 1 >= pages, onClick: () => setPage(p => Math.min(pages - 1, p + 1)) }, '下一页'),
           ) : null,
           h('div', { style: { display: 'flex', flexDirection: 'column', gap: 6 } },
+            h('span', { style: s.label }, L('导入到哪个工作区', 'Target workspace')),
+            workspaces.length > 0 ? h('div', { style: s.row },
+              h('select', {
+                style: { ...s.input, flex: '1 1 260px' },
+                value: workspacePath,
+                disabled: running,
+                onChange: (e) => { setWorkspacePath(e.target.value); writePref(e.target.value); },
+              }, ...workspaces.map(w => h('option', { key: w.id, value: w.path },
+                (w.title || w.path) + ' · ' + w.path + (w.sessionCount ? '（' + w.sessionCount + ' 个会话）' : ''),
+              ))),
+            ) : h('div', { style: s.hint }, L('读取工作区列表失败，导入会落在插件自己的目录里。', 'No workspace list; sessions stay in the plugin directory.')),
+            h('div', { style: s.row },
+              h('input', {
+                style: s.input,
+                value: customPath,
+                placeholder: L('或填一个已存在的绝对路径', 'Or an existing absolute path'),
+                onChange: (e) => setCustomPath(e.target.value),
+              }),
+              h('button', {
+                style: { ...s.btn(), fontSize: 12, padding: '5px 11px' },
+                disabled: running || !customPath.trim().startsWith('/'),
+                onClick: () => {
+                  const p = customPath.trim();
+                  if (!p.startsWith('/')) return;
+                  setWorkspacePath(p); writePref(p); setCustomPath('');
+                },
+              }, L('用这个路径', 'Use path')),
+            ),
+            h('div', { style: s.hint }, workspacePath
+              ? L('导入的会话会出现在这个工作区下面。', 'Imported sessions appear under this workspace.')
+              : L('还没选工作区，会话会留在插件自己的目录里。', 'No workspace chosen; sessions stay in the plugin directory.')),
+          ),
+          h('div', { style: { display: 'flex', flexDirection: 'column', gap: 6 } },
             h('span', { style: s.label }, L('导入后用什么模式', 'Mode after import')),
             h('div', { style: s.row },
-              ...[
-                ['dsh-session-history', L('带联网搜索', 'With search')],
-                ['minimal', L('极简', 'Minimal')],
-                ['standard', L('标准', 'Standard')],
-              ].map(([value, text]) => h('button', {
-                key: value,
-                style: { ...s.btn(presetId === value ? 'primary' : undefined), fontSize: 12, padding: '5px 11px' },
+              ...(modes.length > 0 ? modes : [{ id: 'minimal', name: 'minimal' }]).map(m => h('button', {
+                key: m.id,
+                title: m.description || m.id,
+                style: { ...s.btn(presetId === m.id ? 'primary' : undefined), fontSize: 12, padding: '5px 11px' },
                 disabled: running,
-                onClick: () => setPresetId(value),
-              }, text)),
+                onClick: () => setPresetId(m.id),
+              }, m.name || m.id)),
             ),
             h('div', { style: s.hint }, isPluginPack
-              ? L('插件包默认带联网搜索。', 'Plugin packages default to search enabled.')
+              ? L('插件自己的包默认 ptc。', 'This plugin picks ptc for its own packages.')
               : L('官方包默认极简。', 'Official packages default to minimal.')),
           ),
           h('div', { style: s.row },
@@ -398,6 +455,8 @@ window.__ModuleLoader__.load({
       const [done, setDone] = useState(null);
       const [query, setQuery] = useState('');
       const [onlyImported, setOnlyImported] = useState(false);
+      const [shareMsg, setShareMsg] = useState('');
+      const [canTextShare, setCanTextShare] = useState(false);
 
       const load = useCallback(async (importedOnly) => {
         setBusy(true); setError('');
@@ -418,11 +477,29 @@ window.__ModuleLoader__.load({
       }, [rows, query]);
 
 
+      // 分享：先按文件发；这台 App 不收文件路径时退一步只发文字位置
+      const doShare = async (name, options) => {
+        const text = options?.text === true;
+        try {
+          const r = await postJsonRaw(API.share, text ? { name, text: true } : { name });
+          const d = r.data ?? {};
+          if (d.shared) {
+            setShareMsg(text ? L('已把文件位置发到分享面板。', 'Shared the file location.') : L('已交给系统分享面板。', 'Handed to the system share sheet.'));
+            setCanTextShare(false);
+            return;
+          }
+          setCanTextShare(d.textFallback === true);
+          setShareMsg((d.reason || L('分享没有成功', 'Share failed')) + (d.textFallback ? L('。可以只分享文字位置。', ' You can share the location as text.') : ''));
+        } catch (e) { setShareMsg(e.message); }
+      };
+
       const run = async () => {
         setBusy(true); setError(''); setDone(null);
         try {
           const d = await postJson(API.export, { ids: [...picked] });
           setDone(d);
+          // 落盘成功就直接弹分享面板，「分享」按钮还在，可以再发一次
+          if (d.saved && d.name) await doShare(d.name);
         } catch (e) { setError(e.message); }
         finally { setBusy(false); }
       };
@@ -465,15 +542,20 @@ window.__ModuleLoader__.load({
               disabled: picked.size === 0 || busy, onClick: run,
             }, busy ? '导出中' : `导出已选 ${picked.size} 个`),
 
+            done?.saved ? h('button', { style: s.btn(), onClick: () => doShare(done.name) }, L('分享文件', 'Share file')) : null,
+            done?.saved && canTextShare ? h('button', { style: s.btn(), onClick: () => doShare(done.name, { text: true }) }, L('改为分享文字位置', 'Share location as text')) : null,
+
             done && !done.saved ? h('a', {
               style: { ...s.btn('primary'), textDecoration: 'none' },
               href: apiUrl(`${API.download}?name=${encodeURIComponent(done.name)}`),
             }, L('下载', 'Download')) : null,
           ),
           done ? h('div', { style: s.hint }, done.saved
-            ? L(`已导出 ${done.exported} 个，${fmtSize(done.bytes)}。文件在：下载/DSHA/${done.name}`,
-              `Exported ${done.exported}, ${fmtSize(done.bytes)}. Saved to Downloads/DSHA/${done.name}`)
-            : `已导出 ${done.exported} 个，${fmtSize(done.bytes)}${done.failed ? `，失败 ${done.failed} 个` : ''}`) : null,
+            ? L(`已导出 ${done.exported} 个，${fmtSize(done.bytes)}。文件已交给系统下载：${done.name}`,
+              `Exported ${done.exported}, ${fmtSize(done.bytes)}. Handed to the system downloader: ${done.name}`)
+            : L(`已导出 ${done.exported} 个，${fmtSize(done.bytes)}${done.failed ? `，失败 ${done.failed} 个` : ''}。落盘没成功：${done.saveReason ?? '未知原因'}`,
+              `Exported ${done.exported}, ${fmtSize(done.bytes)}. Save failed: ${done.saveReason ?? 'unknown'}`)) : null,
+          shareMsg ? h('div', { style: s.hint }, shareMsg) : null,
           error ? h('div', { style: s.err }, error) : null,
         ),
       );
@@ -618,7 +700,6 @@ window.__ModuleLoader__.load({
 
       return h('div', { style: s.page },
         h('div', { style: s.card },
-          toggle('searchPreset', '导入的会话带联网搜索', '关掉后导入会话用官方精简工具集，恢复对话时不带搜索'),
           toggle('provenance', '写入来源说明', '在每轮对话开头加一行说明，讲清这段记录的来历'),
           toggle('images', '导入图片（实验性）', '按需开启。图片按长边 2048 与质量八成五适度压缩，失败的单张只留文件名'),
           choose('timeStrategy', '时间处理', [['original', '保留原始时间'], ['import-time', '改写为导入时间']], '保留原始时间会还原真实顺序，老会话排在侧栏靠下'),

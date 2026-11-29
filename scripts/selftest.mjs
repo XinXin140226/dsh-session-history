@@ -8,10 +8,14 @@ import { Context } from '@deepseek-ai/cordis';
 import { apply as jsonlPlugin } from '@deepseek-ai/dsh-session-persistence-jsonl';
 import { materializeAppendBatch } from '@deepseek-ai/dsh-session-persistence';
 import { randomUUID } from 'node:crypto';
+import { rmSync } from 'node:fs';
+import { ensureFixtures } from './fixtures.mjs';
 
 const limit = Number(process.argv[2] ?? 3);
-const zipPath = process.argv[3] ?? '/storage/emulated/0/Download/Browser/deepseek_data-2026-11-19.zip';
+const FIX = ensureFixtures();
+const zipPath = process.argv[3] ?? FIX.official;
 const root = '/tmp/selftest-root';
+rmSync(root, { recursive: true, force: true });
 
 const t0 = Date.now();
 const zip = await openZip(zipPath);
@@ -82,4 +86,5 @@ console.log(`后端可见 ${all.length} 个会话`);
 console.log(`解析累计 ${totalParseMs}ms 映射累计 ${totalMapMs}ms 写读累计 ${totalWriteMs}ms 事件总数 ${totalEvents}`);
 await ctx.fiber.dispose();
 await zip.close();
-console.log('SELFTEST_DONE');
+console.log(fail === 0 && ok === sample.length ? 'SELFTEST_OK' : 'SELFTEST_FAIL');
+process.exit(fail === 0 && ok === sample.length ? 0 : 1);

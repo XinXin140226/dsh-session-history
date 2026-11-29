@@ -67,9 +67,14 @@ responses.set('http://test.local/api/session-history.scan', { ok: true, zips: [{
 responses.set('http://test.local/api/session-history.catalog', { ok: true, rows: [
   { originId: 'a1', title: 'ADB 帮助翻译解释', messageCount: 12, updatedAtMs: Date.now() - 3600e3, pinned: false },
   { originId: 'a2', title: '坦克动荡源码获取', messageCount: 33, updatedAtMs: Date.now() - 86400e3, pinned: true },
-], imported: 0 });
+], imported: 0,
+modes: [{ id: 'ptc', name: 'ptc', order: 2 }, { id: 'minimal', name: '极简', order: 3 }],
+defaults: { deepseek: 'minimal', exchange: 'ptc' } });
+responses.set('http://test.local/api/session-history.workspaces', { ok: true, workspaces: [
+  { id: 'ws-1', path: '/root/Documents/deepseek-harness/default-workspace', title: 'default-workspace', sessionCount: 3 },
+] });
 responses.set('http://test.local/api/session-history.status', { ok: true, status: { running: false }, imported: 0 });
-responses.set('http://test.local/api/session-history.settings', { ok: true, config: { searchPreset: true, provenance: true, images: false, timeStrategy: 'original', toolSummary: 'line', tier: 'auto' } });
+responses.set('http://test.local/api/session-history.settings', { ok: true, config: { provenance: true, images: false, timeStrategy: 'original', toolSummary: 'line', tier: 'auto' } });
 responses.set('http://test.local/api/session-history.sessions', { ok: true, rows: [
   { id: 'session-1', title: '导入的会话', updatedAt: Date.now(), imported: true },
   { id: 'session-2', title: '本机的会话', updatedAt: Date.now() - 7200e3, imported: false },
