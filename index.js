@@ -166,6 +166,19 @@ export async function apply(ctx, config) {
       return [];
     }
   };
+  // 导入默认落点：当前工作区（注册表顺序第一个），没有注册表才用插件自己的目录
+  const defaultWorkspacePath = () => {
+    const reg = ctx.get?.('workspaceRegistry');
+    try {
+      const rows = reg?.list ? reg.list() : [];
+      const first = rows[0]?.path;
+      if (typeof first === 'string' && first !== '') return first;
+    } catch (e) {
+      ctx.logger?.warn?.('session history: 读不到默认工作区：%s', String(e?.message ?? e));
+    }
+    return importCwd;
+  };
+
   // 导入完成后把会话登记进工作区；失败只算警告，会话已经在盘上了
   const attachWorkspace = async (sessionId, cwd) => {
     const reg = ctx.get?.('workspaceRegistry');
@@ -200,7 +213,8 @@ export async function apply(ctx, config) {
     attachments,
     withImages: config.images && Boolean(attachments),
     originals,
-    resolveCwd: () => importCwd,
+    // 没显式选工作区时落到注册表的第一个工作区；读不到才退回插件数据目录
+    resolveCwd: () => defaultWorkspacePath(),
   };
 
   // 每次启动检查一次，满七天就清附件缓存

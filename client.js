@@ -61,6 +61,8 @@ window.__ModuleLoader__.load({
     const apiUrl = (path) => `${ORIGIN}/${String(path).replace(/^\/+/, '')}`;
 
     // 上次选的导入工作区存在 localStorage：写配置会重启插件，没必要
+    // 绝对路径判定：/xxx、C:\\xxx、\\\\server\\share 都算（Windows 用户也要能手填）
+    const isAbsPath = (p) => typeof p === 'string' && (/^\//.test(p) || /^[A-Za-z]:[\\/]/.test(p) || p.startsWith('\\\\'));
     const PREF_WORKSPACE = 'dsh-session-history.workspace';
     function readPref() {
       try { return globalThis.localStorage?.getItem(PREF_WORKSPACE) ?? ''; } catch { return ''; }
@@ -395,10 +397,10 @@ window.__ModuleLoader__.load({
               }),
               h('button', {
                 style: { ...s.btn(), fontSize: 12, padding: '5px 11px' },
-                disabled: running || !customPath.trim().startsWith('/'),
+                disabled: running || !isAbsPath(customPath.trim()),
                 onClick: () => {
                   const p = customPath.trim();
-                  if (!p.startsWith('/')) return;
+                  if (!isAbsPath(p)) return;
                   setWorkspacePath(p); writePref(p); setCustomPath('');
                 },
               }, L('用这个路径', 'Use path')),
@@ -457,6 +459,8 @@ window.__ModuleLoader__.load({
       const [onlyImported, setOnlyImported] = useState(false);
       const [shareMsg, setShareMsg] = useState('');
       const [canTextShare, setCanTextShare] = useState(false);
+      // 桌面端没有宿主桥，文件分享不可能成功，干脆不显示那个按钮
+      const [canShareFile, setCanShareFile] = useState(true);
 
       const load = useCallback(async (importedOnly) => {
         setBusy(true); setError('');
@@ -464,6 +468,10 @@ window.__ModuleLoader__.load({
           const d = await getJson(`${API.sessions}${importedOnly ? '?onlyImported=1' : ''}`);
           setRows(d.rows ?? []);
           setPicked(new Set());
+          if (d.capabilities && typeof d.capabilities.share === 'boolean') {
+            setCanShareFile(d.capabilities.share);
+            if (d.capabilities.shareText === false) setCanTextShare(false);
+          }
         } catch (e) { setError(e.message); }
         finally { setBusy(false); }
       }, []);
@@ -499,7 +507,7 @@ window.__ModuleLoader__.load({
           const d = await postJson(API.export, { ids: [...picked] });
           setDone(d);
           // 落盘成功就直接弹分享面板，「分享」按钮还在，可以再发一次
-          if (d.saved && d.name) await doShare(d.name);
+          if (d.saved && d.name && canShareFile) await doShare(d.name);
         } catch (e) { setError(e.message); }
         finally { setBusy(false); }
       };
@@ -542,7 +550,7 @@ window.__ModuleLoader__.load({
               disabled: picked.size === 0 || busy, onClick: run,
             }, busy ? '导出中' : `导出已选 ${picked.size} 个`),
 
-            done?.saved ? h('button', { style: s.btn(), onClick: () => doShare(done.name) }, L('分享文件', 'Share file')) : null,
+            done?.saved && canShareFile ? h('button', { style: s.btn(), onClick: () => doShare(done.name) }, L('分享文件', 'Share file')) : null,
             done?.saved && canTextShare ? h('button', { style: s.btn(), onClick: () => doShare(done.name, { text: true }) }, L('改为分享文字位置', 'Share location as text')) : null,
 
             done && !done.saved ? h('a', {
