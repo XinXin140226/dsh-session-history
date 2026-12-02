@@ -488,9 +488,13 @@ window.__ModuleLoader__.load({
           const r = await postJsonRaw(API.reveal, { name });
           const d = r.data ?? {};
           if (d.ok) {
-            setRevealMsg(d.via === 'desktop'
-              ? L('已打开文件所在文件夹。', 'Opened the containing folder.')
-              : L('已打开文件管理器，去「下载/DSHA/」里找这个文件。', 'Opened the file manager; look in Download/DSHA/.'));
+            if (d.via === 'desktop') {
+              setRevealMsg(L('已打开文件所在文件夹。', 'Opened the containing folder.'));
+            } else if (d.app) {
+              setRevealMsg(L(`已打开「${d.app}」，去「下载/DSHA/」里找这个文件。`, `Opened ${d.app}; look in Download/DSHA/.`));
+            } else {
+              setRevealMsg(L('已打开文件管理器，去「下载/DSHA/」里找这个文件。', 'Opened the file manager; look in Download/DSHA/.'));
+            }
             return;
           }
           setRevealMsg((d.reason || L('没能打开文件夹', 'Could not open the folder')) + (d.path ? ' ' + d.path : ''));
