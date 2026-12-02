@@ -145,12 +145,16 @@ const dl = await call('/api/session-history.download?name=' + encodeURIComponent
 console.log('下载:', dl.buffer.length, '字节', dl.ct);
 writeFileSync('/tmp/test-routes-download.zip', dl.buffer);
 
-const shareOk = await call('/api/session-history.share', { method: 'POST', body: { name: expAll.name } });
-const shareText = await call('/api/session-history.share', { method: 'POST', body: { name: expAll.name, text: true } });
-const shareBad = await call('/api/session-history.share', { method: 'POST', body: { path: '/etc/passwd' } });
-const shareShapeOk = shareOk.ok === true && shareOk.shared === false && shareOk.textFallback === true
-  && shareText.ok === true && shareText.mode === 'text';
-console.log('分享:', JSON.stringify(shareOk), '文字兜底:', JSON.stringify(shareText), '越界拒绝:', shareBad.ok === false);
+// 打开所在位置：测试环境不碰宿主桥，只校验越界拦截和返回形状
+const revealOk = await call('/api/session-history.reveal', { method: 'POST', body: { name: expAll.name } });
+const revealBad = await call('/api/session-history.reveal', { method: 'POST', body: { path: '/etc/passwd' } });
+const revealShapeOk = revealOk.ok === false && typeof revealOk.reason === 'string'
+  && Array.isArray((await call('/api/session-history.sessions')).rows) === true;
+console.log('打开位置:', JSON.stringify(revealOk), '越界拒绝:', revealBad.ok === false);
+// 能力位必须是三种之一
+const caps = (await call('/api/session-history.sessions')).capabilities ?? {};
+const capOk = ['bridge', 'desktop', 'none'].includes(caps.reveal);
+console.log('能力位:', JSON.stringify(caps.config === undefined ? caps : caps), capOk ? 'OK' : '不对');
 
 const cfg1 = await call('/api/session-history.settings');
 console.log('设置读取:', cfg1.ok, JSON.stringify(cfg1.config));
@@ -164,7 +168,7 @@ console.log('路径穿越拦截:', bad.ok === false, bad.error);
 await ctx.fiber.dispose();
 const ok = scan.ok && cat.rows.length === FIX.count && modesOk && wsOk && badMode.ok === false
   && importOk && list.rows.length === 3 && multiOk && oneOk
-  && dl.buffer.length === expAll.bytes && shareShapeOk && shareBad.ok === false
+  && dl.buffer.length === expAll.bytes && revealShapeOk && revealBad.ok === false && capOk
   && cfg2.ok && cfg3.ok === false && bad.ok === false;
 console.log(ok ? 'ROUTES_TEST_OK' : 'ROUTES_TEST_FAIL');
 process.exit(ok ? 0 : 1);

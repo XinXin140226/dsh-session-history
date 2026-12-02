@@ -6,7 +6,7 @@ DSH 插件。把 DeepSeek 官方 App 导出的聊天包导入成 DSH 会话，�
 
 ## 装之前先看这几条
 
-- 版本 0.4.1，能用在 0.2.2-rc.1 的 DSH 上。别的版本没试过。
+- 版本 0.4.2，能用在 0.2.2-rc.1 的 DSH 上。别的版本没试过。
 - 手机和电脑用同一个包，代码是纯 JavaScript，没有原生模块，不需要编译。
 - 界面长什么样我没法替你确认，需要你装完自己看一眼设置里那一页。
 - 平台：Windows / macOS / Linux / Android 用同一份代码，纯 JavaScript，无原生模块。路径判定同时认 「/xxx」「C:\\xxx」「\\\\server\\share」。
@@ -52,7 +52,7 @@ DSH 插件。把 DeepSeek 官方 App 导出的聊天包导入成 DSH 会话，�
 
 导出的 zip 先写到用户的文档目录下的 `dsh-session-history`（Windows 是 `%USERPROFILE%\Documents\dsh-session-history`，macOS 与 Linux 是 `~/Documents/dsh-session-history`），可以用配置项 `exportDir` 改。
 
-在手机 App 里，导出完成后会交给系统下载器落到 `下载/DSHA/`。分享按钮会先按文件分享；这台 App 的桥目前不接受文件路径时，界面会说明原因，并给出「改为分享文字位置」的退路。桌面端没有设备桥，分享按钮不出现，直接用浏览器下载。
+在手机 App 里，导出完成后会交给系统下载器落到 `下载/DSHA/`。导出完成后不再弹系统分享面板，改为两个按钮：「打开所在文件夹」和「复制路径」。前者在 Android 上拉起系统文件管理器（com.coloros.filemanager、documentsui 等，逐个试到能用的那个），在 Windows 用 `explorer /select`、macOS 用 `open -R`、Linux 用 `xdg-open`；后者复制容器里的完整路径，任何平台都能用。宿主桥返回的原始 JSON 会翻成人话再显示。没有文件管理器的环境（比如精简版 Linux）只留「复制路径」。
 
 ## 关于图片
 

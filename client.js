@@ -24,7 +24,7 @@ window.__ModuleLoader__.load({
       originals: 'api/session-history.originals',
       originalsClear: 'api/session-history.originals.clear',
       upload: 'api/session-history.upload',
-      share: 'api/session-history.share',
+      reveal: 'api/session-history.reveal',
       update: 'api/session-history.update',
       updateApply: 'api/session-history.update.apply',
       cacheClear: 'api/session-history.cache.clear',
@@ -457,10 +457,9 @@ window.__ModuleLoader__.load({
       const [done, setDone] = useState(null);
       const [query, setQuery] = useState('');
       const [onlyImported, setOnlyImported] = useState(false);
-      const [shareMsg, setShareMsg] = useState('');
-      const [canTextShare, setCanTextShare] = useState(false);
-      // 桌面端没有宿主桥，文件分享不可能成功，干脆不显示那个按钮
-      const [canShareFile, setCanShareFile] = useState(true);
+      const [revealMsg, setRevealMsg] = useState('');
+      // bridge：Android 宿主桥；desktop：桌面系统命令；none：都不可用，只留「复制路径」
+      const [revealCap, setRevealCap] = useState('none');
 
       const load = useCallback(async (importedOnly) => {
         setBusy(true); setError('');
@@ -468,10 +467,7 @@ window.__ModuleLoader__.load({
           const d = await getJson(`${API.sessions}${importedOnly ? '?onlyImported=1' : ''}`);
           setRows(d.rows ?? []);
           setPicked(new Set());
-          if (d.capabilities && typeof d.capabilities.share === 'boolean') {
-            setCanShareFile(d.capabilities.share);
-            if (d.capabilities.shareText === false) setCanTextShare(false);
-          }
+          if (d.capabilities && typeof d.capabilities.reveal === 'string') setRevealCap(d.capabilities.reveal);
         } catch (e) { setError(e.message); }
         finally { setBusy(false); }
       }, []);
@@ -485,20 +481,39 @@ window.__ModuleLoader__.load({
       }, [rows, query]);
 
 
-      // 分享：先按文件发；这台 App 不收文件路径时退一步只发文字位置
-      const doShare = async (name, options) => {
-        const text = options?.text === true;
+      // 打开导出文件所在位置：系统分享拿不到容器文件，改成拉开文件管理器
+      const doReveal = async (name) => {
+        setRevealMsg('');
         try {
-          const r = await postJsonRaw(API.share, text ? { name, text: true } : { name });
+          const r = await postJsonRaw(API.reveal, { name });
           const d = r.data ?? {};
-          if (d.shared) {
-            setShareMsg(text ? L('已把文件位置发到分享面板。', 'Shared the file location.') : L('已交给系统分享面板。', 'Handed to the system share sheet.'));
-            setCanTextShare(false);
+          if (d.ok) {
+            setRevealMsg(d.via === 'desktop'
+              ? L('已打开文件所在文件夹。', 'Opened the containing folder.')
+              : L('已打开文件管理器，去「下载/DSHA/」里找这个文件。', 'Opened the file manager; look in Download/DSHA/.'));
             return;
           }
-          setCanTextShare(d.textFallback === true);
-          setShareMsg((d.reason || L('分享没有成功', 'Share failed')) + (d.textFallback ? L('。可以只分享文字位置。', ' You can share the location as text.') : ''));
-        } catch (e) { setShareMsg(e.message); }
+          setRevealMsg((d.reason || L('没能打开文件夹', 'Could not open the folder')) + (d.path ? ' ' + d.path : ''));
+        } catch (e) { setRevealMsg(e.message); }
+      };
+
+      // 复制路径：不依赖文件管理器，任何平台都能用
+      const doCopy = async (path) => {
+        try {
+          if (navigator.clipboard && navigator.clipboard.writeText) {
+            await navigator.clipboard.writeText(path);
+          } else {
+            const el = document.createElement('textarea');
+            el.value = path;
+            document.body.appendChild(el);
+            el.select();
+            document.execCommand('copy');
+            el.remove();
+          }
+          setRevealMsg(L('路径已复制，可以粘到文件管理器地址栏。', 'Path copied. Paste it into the file manager.'));
+        } catch {
+          setRevealMsg(L('复制失败，可以手动记录：', 'Copy failed, note it down: ') + path);
+        }
       };
 
       const run = async () => {
@@ -506,8 +521,6 @@ window.__ModuleLoader__.load({
         try {
           const d = await postJson(API.export, { ids: [...picked] });
           setDone(d);
-          // 落盘成功就直接弹分享面板，「分享」按钮还在，可以再发一次
-          if (d.saved && d.name && canShareFile) await doShare(d.name);
         } catch (e) { setError(e.message); }
         finally { setBusy(false); }
       };
@@ -550,8 +563,8 @@ window.__ModuleLoader__.load({
               disabled: picked.size === 0 || busy, onClick: run,
             }, busy ? '导出中' : `导出已选 ${picked.size} 个`),
 
-            done?.saved && canShareFile ? h('button', { style: s.btn(), onClick: () => doShare(done.name) }, L('分享文件', 'Share file')) : null,
-            done?.saved && canTextShare ? h('button', { style: s.btn(), onClick: () => doShare(done.name, { text: true }) }, L('改为分享文字位置', 'Share location as text')) : null,
+            done?.name && revealCap !== 'none' ? h('button', { style: s.btn(), onClick: () => doReveal(done.name) }, L('打开所在文件夹', 'Open folder')) : null,
+            done?.path ? h('button', { style: s.btn(), onClick: () => doCopy(done.path) }, L('复制路径', 'Copy path')) : null,
 
             done && !done.saved ? h('a', {
               style: { ...s.btn('primary'), textDecoration: 'none' },
@@ -559,11 +572,11 @@ window.__ModuleLoader__.load({
             }, L('下载', 'Download')) : null,
           ),
           done ? h('div', { style: s.hint }, done.saved
-            ? L(`已导出 ${done.exported} 个，${fmtSize(done.bytes)}。文件已交给系统下载：${done.name}`,
-              `Exported ${done.exported}, ${fmtSize(done.bytes)}. Handed to the system downloader: ${done.name}`)
-            : L(`已导出 ${done.exported} 个，${fmtSize(done.bytes)}${done.failed ? `，失败 ${done.failed} 个` : ''}。落盘没成功：${done.saveReason ?? '未知原因'}`,
-              `Exported ${done.exported}, ${fmtSize(done.bytes)}. Save failed: ${done.saveReason ?? 'unknown'}`)) : null,
-          shareMsg ? h('div', { style: s.hint }, shareMsg) : null,
+            ? L(`已导出 ${done.exported} 个，${fmtSize(done.bytes)}。文件在手机「下载/DSHA/」里：${done.name}`,
+              `Exported ${done.exported}, ${fmtSize(done.bytes)}. Saved to Downloads/DSHA: ${done.name}`)
+            : L(`已导出 ${done.exported} 个，${fmtSize(done.bytes)}${done.failed ? `，失败 ${done.failed} 个` : ''}。保存到下载目录没成功：${done.saveReason ?? '未知原因'}。文件在本机：${done.path}`,
+              `Exported ${done.exported}, ${fmtSize(done.bytes)}. Save failed: ${done.saveReason ?? 'unknown'}. File at: ${done.path}`)) : null,
+          revealMsg ? h('div', { style: s.hint }, revealMsg) : null,
           error ? h('div', { style: s.err }, error) : null,
         ),
       );

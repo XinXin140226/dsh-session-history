@@ -1,5 +1,5 @@
 // 平台相关回归：绝对路径判定 + header 校验必须同时认 POSIX 和 Windows
-import { isAbsoluteAny } from '../lib/host/routes.mjs';
+import { isAbsoluteAny, bridgeReason } from '../lib/host/routes.mjs';
 import { assertInvariants } from '../lib/map/events.mjs';
 import { exportFileName } from '../lib/report/markdown.mjs';
 
@@ -9,6 +9,14 @@ const check = (label, got, want) => {
   if (!ok) bad += 1;
   console.log((ok ? 'OK   ' : 'FAIL ') + label + ' -> ' + JSON.stringify(got) + (ok ? '' : '（期望 ' + JSON.stringify(want) + '）'));
 };
+
+// 0) 桥返回的原始 JSON 必须翻成人话，不能把 {"result":"NOT_FOUND..."} 甩给用户
+check('翻译 NOT_FOUND', bridgeReason('{"result":"NOT_FOUND: /root/x.zip"}'), '宿主找不到这个文件（导出目录和宿主可读的目录不是同一个）');
+check('翻译 FORBIDDEN', bridgeReason('{"result":"FORBIDDEN: /root/.dsh"}'), '宿主不允许读取这个路径');
+check('翻译 NO_CONTENT', bridgeReason('{"result":"NO_CONTENT"}'), '宿主没拿到文件内容');
+check('翻译 OK', bridgeReason('{"result":"OK: content://media/external/downloads/9"}'), '已交给系统');
+check('翻译未知原样保留', bridgeReason('{"result":"WHAT_IS_THIS"}'), 'WHAT_IS_THIS');
+check('翻译空串', bridgeReason(''), '宿主没有说明原因');
 
 // 1) 绝对路径判定
 check('posix abs', isAbsoluteAny('/home/a.zip'), true);
