@@ -542,6 +542,8 @@ window.__ModuleLoader__.load({
             h('button', { style: s.btn(), onClick: () => setPicked(new Set()) }, '清空'),
             h('span', { style: s.label }, `共 ${filtered.length} 个，已选 ${picked.size}`),
           ),
+          h('div', { style: s.hint }, L('导出的是标准 DeepSeek 数据包结构（manifest.json / user.json / chat_sessions），别的工具也能读，不只是本插件能导入。',
+            'The zip follows the standard DeepSeek data-package layout (manifest.json / user.json / chat_sessions), so other tools can read it too.')),
           h('div', { style: s.list },
             ...filtered.slice(0, 300).map(r => h('label', { key: r.id, style: s.item },
               h('input', {
@@ -580,6 +582,10 @@ window.__ModuleLoader__.load({
               `Exported ${done.exported}, ${fmtSize(done.bytes)}. Saved to Downloads/DSHA: ${done.name}`)
             : L(`已导出 ${done.exported} 个，${fmtSize(done.bytes)}${done.failed ? `，失败 ${done.failed} 个` : ''}。保存到下载目录没成功：${done.saveReason ?? '未知原因'}。文件在本机：${done.path}`,
               `Exported ${done.exported}, ${fmtSize(done.bytes)}. Save failed: ${done.saveReason ?? 'unknown'}. File at: ${done.path}`)) : null,
+          done && (done.images > 0 || done.imagesSkipped > 0)
+            ? h('div', { style: s.hint }, L(`图片：带上了 ${done.images ?? 0} 张原图，${done.imagesSkipped ?? 0} 张只有压缩后的副本所以没带。`,
+              `Images: ${done.images ?? 0} originals included, ${done.imagesSkipped ?? 0} skipped (only a compressed copy exists).`))
+            : null,
           revealMsg ? h('div', { style: s.hint }, revealMsg) : null,
           error ? h('div', { style: s.err }, error) : null,
         ),

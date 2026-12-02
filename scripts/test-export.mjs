@@ -7,6 +7,7 @@ import { IdMap } from '../lib/store/idmap.mjs';
 import { TaskLock } from '../lib/store/lock.mjs';
 import { TaskProgress } from '../lib/store/progress.mjs';
 import { mkdirSync, rmSync, statSync } from 'node:fs';
+import { openZip } from '../lib/zip/reader.mjs';
 import { ensureFixtures } from './fixtures.mjs';
 
 const FIX = ensureFixtures();
@@ -46,6 +47,36 @@ const exp = await runExport({ sessionIds: ids, outPath: OUT, services });
 console.log(`导出 ${Date.now() - t0}ms`, JSON.stringify({ exported: exp.exported, failed: exp.failed, bytes: exp.bytes }));
 console.log('产物大小:', statSync(OUT).size);
 console.log('文件:', exp.files.join(', '));
+
+// 0.4.4：产物必须同时是官方 deepseek_data 结构
+const zip = await openZip(OUT);
+const problems = [];
+try {
+  const names = [...zip.entries.keys()];
+  const mf = JSON.parse(await zip.read('manifest.json'));
+  if (mf.export_format_version !== 3) problems.push('manifest 缺 export_format_version 3');
+  if (!names.includes('user.json')) problems.push('缺 user.json');
+  if (!names.includes('manifest.json')) problems.push('缺 manifest.json');
+  for (const name of names) {
+    if (!name.startsWith('chat_sessions/') || !name.endsWith('.json') || name.includes('_files/')) continue;
+    const one = JSON.parse(await zip.read(name));
+    const keys = Object.keys(one).join(',');
+    if (keys !== 'id,title,pinned,current_message_id,inserted_at,updated_at,messages') problems.push(name + ' 键不对：' + keys);
+    for (const msg of one.messages) {
+      if (msg.role !== 'USER' && msg.role !== 'ASSISTANT') problems.push(name + ' 角色不对');
+      for (const frag of msg.fragments) {
+        if (!['REQUEST', 'THINK', 'RESPONSE', 'FILE'].includes(frag.type)) problems.push(name + ' 片段类型不对：' + frag.type);
+      }
+    }
+  }
+  const sessions = names.filter(n => n.startsWith('chat_sessions/') && n.endsWith('.json') && !n.includes('_files/'));
+  if (sessions.length !== ids.length) problems.push('chat_sessions 数量 ' + sessions.length + ' != ' + ids.length);
+} finally { await zip.close(); }
+if (problems.length > 0) {
+  console.log('EXPORT_TEST_FAIL ' + problems.join('; '));
+  process.exit(1);
+}
+console.log('官方结构检查通过');
 
 await ctx.fiber.dispose();
 const ok = exp.exported === ids.length && exp.failed === 0 && exp.bytes > 1000;

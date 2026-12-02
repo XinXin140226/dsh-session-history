@@ -6,7 +6,7 @@ DSH 插件。把 DeepSeek 官方 App 导出的聊天包导入成 DSH 会话，�
 
 ## 装之前先看这几条
 
-- 版本 0.4.3，能用在 0.2.2-rc.1 的 DSH 上。别的版本没试过。
+- 版本 0.4.4，能用在 0.2.2-rc.1 的 DSH 上。别的版本没试过。
 - 手机和电脑用同一个包，代码是纯 JavaScript，没有原生模块，不需要编译。
 - 界面长什么样我没法替你确认，需要你装完自己看一眼设置里那一页。
 - 平台：Windows / macOS / Linux / Android 用同一份代码，纯 JavaScript，无原生模块。路径判定同时认 「/xxx」「C:\\xxx」「\\\\server\\share」。
@@ -32,7 +32,12 @@ DSH 插件。把 DeepSeek 官方 App 导出的聊天包导入成 DSH 会话，�
 
 **导出**
 
-导出页列出所有会话，可以搜索，可以只看导入进来的。勾选后导出，产物是一个 zip，每个会话一个 Markdown 文件，另附一份清单。
+导出页列出所有会话，可以搜索，可以只看导入进来的。勾选后导出，产物是一个 zip。这个 zip 同时是两种结构：
+
+- 官方 DeepSeek 数据包结构：`manifest.json`（`export_format_version: 3`）、`user.json`、`chat_sessions/<会话 id>.json`、`chat_sessions/<会话 id>_files/`。消息、片段类型（REQUEST / THINK / RESPONSE / FILE）、id 链、时间格式都跟官方导出一致，别家按 deepseek_data 写的解析器能直接读。
+- 本插件自己的冗余：`sessions/<标题>.md` 和 `data/<标题>.json`。导入时优先读它，读不到再退回官方结构。
+
+同一份内容放两种结构，是为了不给用户出选择题：一个文件既能给别的工具用，也能再导回 DSH。
 
 只勾一个会话时，会出现「下载这一个的 Markdown」，直接拿到单个文件，不用打包。
 
@@ -59,6 +64,8 @@ DSH 插件。把 DeepSeek 官方 App 导出的聊天包导入成 DSH 会话，�
 桌面端不需要搜应用，资源管理器/访达是系统自带，走命令兜底链：Windows `explorer.exe /select` → `explorer.exe <目录>` → `cmd /c start`；macOS `open -R` → `open <目录>`；Linux `xdg-open` → `gio open` → nautilus / dolphin / thunar / nemo / caja / pcmanfm。
 
 「复制路径」复制容器里的完整路径，任何平台都能用。宿主桥返回的原始 JSON 会翻成人话再显示。没有文件管理器的环境只留「复制路径」。
+
+导入别人的包也一样：官方导出的包里没有 `chat_session_index.json`，插件会直接读 `chat_sessions/*.json` 取出标题、置顶、更新时间，按时间倒序排。所以官方原包、本插件导出的包、只有会话文件的裁剪包都能导入，不需要先改文件。
 
 ## 关于图片
 
@@ -105,6 +112,7 @@ DSH 插件。把 DeepSeek 官方 App 导出的聊天包导入成 DSH 会话，�
 node scripts/selftest.mjs 3 /path/to/deepseek_data.zip
 node scripts/test-import.mjs
 node scripts/test-export.mjs
+node scripts/test-deepseek-export.mjs
 node scripts/test-routes.mjs
 node scripts/test-client.mjs
 node scripts/lint-copy.mjs
@@ -124,7 +132,7 @@ lib/deepseek/      导出包解析、图片提取
 lib/map/           会话到 DSH 事件的映射，只发七种白名单事件
 lib/plan/          导入与导出的执行器
 lib/store/         幂等表、任务锁、进度
-lib/report/        Markdown 渲染、zip 打包
+lib/report/        Markdown 渲染、zip 打包、deepseek_data 兼容导出
 lib/caps/          设备分档
 locale/            中英文案
 scripts/           测试与文案检查
@@ -137,6 +145,8 @@ docs/              方案与验证记录
 - 卸载插件后，已导入会话记录的预设会回退到默认，工具集可能变。会话本身不受影响。
 - 极长会话（接近 3 MB）的渲染没单独测过。
 - 只验过 0.2.2-rc.1，其他版本靠能力探测降级，没有实测。
+- 导出时图片只在插件原图仓库有原始字节时才带上（也就是导入时压缩过、留了原图的那些）。DSH 里直接贴的图只有压缩副本，导出会跳过并计数，界面上会写清带了几张、跳了几张。官方包里的 TOOL_SEARCH / CONTENT_RISK 这类片段 DSH 事件里没有对应物，不写入。
+- Windows 和 macOS 只做了路径与命令分支的代码级验证，没有真机跑过。
 
 ## 制作说明
 
