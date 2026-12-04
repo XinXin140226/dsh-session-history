@@ -19,7 +19,6 @@ window.__ModuleLoader__.load({
       workspaces: 'api/session-history.workspaces',
       export: 'api/session-history.export',
       download: 'api/session-history.download',
-      markdown: 'api/session-history.markdown',
       cache: 'api/session-history.cache',
       originals: 'api/session-history.originals',
       originalsClear: 'api/session-history.originals.clear',
@@ -582,6 +581,7 @@ window.__ModuleLoader__.load({
               `Exported ${done.exported}, ${fmtSize(done.bytes)}. Saved to Downloads/DSHA: ${done.name}`)
             : L(`已导出 ${done.exported} 个，${fmtSize(done.bytes)}${done.failed ? `，失败 ${done.failed} 个` : ''}。保存到下载目录没成功：${done.saveReason ?? '未知原因'}。文件在本机：${done.path}`,
               `Exported ${done.exported}, ${fmtSize(done.bytes)}. Save failed: ${done.saveReason ?? 'unknown'}. File at: ${done.path}`)) : null,
+          done?.formatVersion ? h('div', { style: s.hint }, L(`包结构：deepseek_data v${done.formatVersion}（manifest / user / chat_sessions）`, `Package format: deepseek_data v${done.formatVersion} (manifest / user / chat_sessions)`)) : null,
           done && (done.images > 0 || done.imagesSkipped > 0)
             ? h('div', { style: s.hint }, L(`图片：带上了 ${done.images ?? 0} 张原图，${done.imagesSkipped ?? 0} 张只有压缩后的副本所以没带。`,
               `Images: ${done.images ?? 0} originals included, ${done.imagesSkipped ?? 0} skipped (only a compressed copy exists).`))

@@ -1,7 +1,7 @@
 // 平台相关回归：绝对路径判定 + header 校验必须同时认 POSIX 和 Windows
 import { isAbsoluteAny, bridgeReason } from '../lib/host/routes.mjs';
 import { assertInvariants } from '../lib/map/events.mjs';
-import { exportFileName } from '../lib/report/markdown.mjs';
+import { exportFileName } from '../lib/report/names.mjs';
 
 let bad = 0;
 const check = (label, got, want) => {

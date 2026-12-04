@@ -6,7 +6,7 @@ DSH 插件。把 DeepSeek 官方 App 导出的聊天包导入成 DSH 会话，�
 
 ## 装之前先看这几条
 
-- 版本 0.4.4，能用在 0.2.2-rc.1 的 DSH 上。别的版本没试过。
+- 版本 0.4.5，能用在 0.2.2-rc.1 的 DSH 上。别的版本没试过。改完插件要重启一次 DSH，光刷新页面不算。
 - 手机和电脑用同一个包，代码是纯 JavaScript，没有原生模块，不需要编译。
 - 界面长什么样我没法替你确认，需要你装完自己看一眼设置里那一页。
 - 平台：Windows / macOS / Linux / Android 用同一份代码，纯 JavaScript，无原生模块。路径判定同时认 「/xxx」「C:\\xxx」「\\\\server\\share」。
@@ -39,7 +39,7 @@ DSH 插件。把 DeepSeek 官方 App 导出的聊天包导入成 DSH 会话，�
 
 同一份内容放两种结构，是为了不给用户出选择题：一个文件既能给别的工具用，也能再导回 DSH。
 
-只勾一个会话时，会出现「下载这一个的 Markdown」，直接拿到单个文件，不用打包。
+勾一个也是同样的 zip：文件名用会话标题，结构跟勾多个完全一致，没有单独的 Markdown 下载。要看内容直接解压，或者导回本插件。
 
 **设置**
 
@@ -113,6 +113,7 @@ node scripts/selftest.mjs 3 /path/to/deepseek_data.zip
 node scripts/test-import.mjs
 node scripts/test-export.mjs
 node scripts/test-deepseek-export.mjs
+node scripts/test-single-export.mjs
 node scripts/test-routes.mjs
 node scripts/test-client.mjs
 node scripts/lint-copy.mjs
@@ -127,12 +128,13 @@ node scripts/lint-copy.mjs
 ```
 index.js           Host 半边：服务、后台任务、路由
 client.js          Client 半边：设置页与侧栏进度
-lib/zip/           零依赖 zip 随机读取，支持 ZIP64
 lib/deepseek/      导出包解析、图片提取
 lib/map/           会话到 DSH 事件的映射，只发七种白名单事件
 lib/plan/          导入与导出的执行器
 lib/store/         幂等表、任务锁、进度
-lib/report/        Markdown 渲染、zip 打包、deepseek_data 兼容导出
+lib/report/        轮次提取、Markdown 渲染、文件名、交换格式、deepseek_data 兼容导出
+lib/zip/           零依赖 zip 读写（reader / writer 配对）
+lib/host/          路由、HTTP 小工具、路径校验、宿主桥
 lib/caps/          设备分档
 locale/            中英文案
 scripts/           测试与文案检查

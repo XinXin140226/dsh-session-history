@@ -1,5 +1,5 @@
 // 导出文件名规则：单个跟标题，多个用固定名加数量。纯函数，不碰存储。
-import { exportFileName } from '../lib/report/markdown.mjs';
+import { exportFileName } from '../lib/report/names.mjs';
 
 const cases = [
   { arg: { titles: ['插件开发记录'], count: 1, idFallback: 'session-abcdef12' }, want: '插件开发记录.zip' },

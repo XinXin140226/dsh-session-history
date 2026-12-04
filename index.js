@@ -264,20 +264,7 @@ export async function apply(ctx, config) {
       return { promise, status: () => progress.get() };
     },
     exportAndWait(sessionIds, outPath) { return runExport({ sessionIds, outPath, services: { ...services, isImported: id => importedIds.has(id) } }); },
-    // 单个会话的 Markdown，供界面直接预览或下载
-    async markdownOf(sessionId) {
-      // 只读这一个会话的事件，标题也从中取，不去翻全量列表
-      const events = await readEventsFor(sessionId);
-      const { titleFromEvents, renderMarkdown } = await import('./lib/report/markdown.mjs');
-      return renderMarkdown({
-        id: sessionId,
-        title: titleFromEvents(events, sessionId),
-        createdAt: events[0]?.time,
-        events,
-        imported: importedIds.has(sessionId),
-      });
-    },
-    // 会话列表，供导出与预览共用
+   // 会话列表，供导出与预览共用
     async sessionRows() {
       const sq = ctx.get?.('sessionQuery');
       if (!sq?.listSessions) return [];

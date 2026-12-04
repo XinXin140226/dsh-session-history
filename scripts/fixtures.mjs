@@ -2,7 +2,7 @@
 // 用法：node scripts/fixtures.mjs   生成到 /tmp/session-history-fixtures
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { buildZip } from '../lib/report/markdown.mjs';
+import { buildZip } from '../lib/zip/writer.mjs';
 
 export const FIXTURE_DIR = process.env.FIXTURE_DIR ?? '/tmp/session-history-fixtures';
 export const OFFICIAL_ZIP = join(FIXTURE_DIR, 'deepseek_data-fixture.zip');

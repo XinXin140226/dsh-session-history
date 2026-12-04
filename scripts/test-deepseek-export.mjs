@@ -1,7 +1,7 @@
 // 0.4.4：官方 deepseek_data 兼容导出的单元自测（纯函数层 + 目录识别）。
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { openZip } from '../lib/zip/reader.mjs';
-import { buildZip } from '../lib/report/markdown.mjs';
+import { buildZip } from '../lib/zip/writer.mjs';
 import { buildDeepSeekSession, buildManifest, buildUser, isoOf } from '../lib/report/deepseek-export.mjs';
 import { readCatalog } from '../lib/plan/importer.mjs';
 import { parseSession } from '../lib/deepseek/parse.mjs';
