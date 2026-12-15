@@ -2,9 +2,10 @@
 // 能力：清单读取、后台导入、单个与批量导出、任务状态、取消，以及界面路由。
 import Schema from '@deepseek-ai/schemastery';
 import { mkdirSync } from 'node:fs';
+import { mkdir, realpath } from 'node:fs/promises';
 import { join } from 'node:path';
 import { homedir } from 'node:os';
-import { detectTier, tierParams } from './lib/caps/tiers.mjs';
+import { detectTier, tierParams, createRuntimeGovernor } from './lib/caps/tiers.mjs';
 import { IdMap } from './lib/store/idmap.mjs';
 import { TaskLock } from './lib/store/lock.mjs';
 import { TaskProgress } from './lib/store/progress.mjs';
@@ -91,6 +92,8 @@ export async function apply(ctx, config) {
 
   const idmap = new IdMap(join(dataDir, 'idmap.ndjson'));
   const lock = new TaskLock(join(dataDir, 'task.lock'));
+  // 运行时降档器：单会话导出耗时持续偏高就把并发降下来，避免小内存设备被拖死
+  const governor = createRuntimeGovernor(tier, params);
 
   let lastProgress;
   const progress = new TaskProgress((state) => { lastProgress = state; }, params.throttleMs);
@@ -113,7 +116,9 @@ export async function apply(ctx, config) {
 
   // 幂等表反查：DSH 会话 id 是否来自导入
   const importedIds = new Set();
-  for (const sid of idmap.map.values()) importedIds.add(sid);
+  for (const rec of idmap.records()) {
+    if (typeof rec.sessionId === 'string') importedIds.add(rec.sessionId);
+  }
 
   // 会话 id 到导入时标题的映射，作为标题兜底来源
   const importedTitles = new Map();
@@ -193,6 +198,13 @@ export async function apply(ctx, config) {
       return { ok: false, reason: String(e?.message ?? e) };
     }
   };
+  const canonicalCwd = async (dir) => {
+    try { return await realpath(dir); } catch { return dir; }
+  };
+  const attachWorkspaceSafe = async (sessionId, cwd) => {
+    try { await mkdir(cwd, { recursive: true }); } catch { /* 建不出来交给登记去报 */ }
+    return attachWorkspace(sessionId, cwd);
+  };
   // 开机先读一次，导入时默认值才有得选
   await readModes();
 
@@ -213,8 +225,11 @@ export async function apply(ctx, config) {
     attachments,
     withImages: config.images && Boolean(attachments),
     originals,
-    // 没显式选工作区时落到注册表的第一个工作区；读不到才退回插件数据目录
-    resolveCwd: () => defaultWorkspacePath(),
+    // 没显式选工作区时落到注册表的第一个工作区；读不到才退回插件数据目录。
+    // 0.3.0 的工作区登记会校验会话头里的 cwd 与工作区规范路径一致：一律先过 realpath，
+    // 登记前目录必须已存在，先建出来再登记。
+    resolveCwd: async () => canonicalCwd(await defaultWorkspacePath()),
+    attachWorkspace: attachWorkspaceSafe,
   };
 
   // 每次启动检查一次，满七天就清附件缓存
@@ -248,7 +263,9 @@ export async function apply(ctx, config) {
       }
       const promise = runImport({ zipPath, selectedIds, services: runServices })
         .then((r) => {
-          for (const rec of idmap.map.values()) importedIds.add(rec);
+          for (const rec of idmap.records()) {
+            if (typeof rec.sessionId === 'string') importedIds.add(rec.sessionId);
+          }
           return r;
         })
         .catch(e => ({ error: String(e?.message ?? e) }));
@@ -259,11 +276,19 @@ export async function apply(ctx, config) {
       if (!caps.export) throw new Error('当前环境不能导出');
       if (progress.get().running) throw new Error('已有任务在跑');
       const importedSet = new Set(options.importedIds ?? [...importedIds]);
-      const promise = runExport({ sessionIds, outPath, services: { ...services, isImported: id => importedSet.has(id) } })
+      const promise = runExport({
+        sessionIds, outPath,
+        services: { ...services, isImported: id => importedSet.has(id), concurrency: governor.params.concurrency, governor },
+      })
         .catch(e => ({ error: String(e?.message ?? e) }));
       return { promise, status: () => progress.get() };
     },
-    exportAndWait(sessionIds, outPath) { return runExport({ sessionIds, outPath, services: { ...services, isImported: id => importedIds.has(id) } }); },
+    exportAndWait(sessionIds, outPath) {
+      return runExport({
+        sessionIds, outPath,
+        services: { ...services, isImported: id => importedIds.has(id), concurrency: governor.params.concurrency, governor },
+      });
+    },
    // 会话列表，供导出与预览共用
     async sessionRows() {
       const sq = ctx.get?.('sessionQuery');
@@ -275,8 +300,10 @@ export async function apply(ctx, config) {
           id,
           title: '',
           blank: false,
-          updatedAt: r.updatedAt ?? r.header?.createdAt ?? 0,
+          updatedAt: r.updatedAt ?? r.header?.createdAt ?? r.header?.updatedAt ?? 0,
           imported: importedIds.has(id),
+          // 旧格式会话需要升级后才能读/导出：列表照常显示，导出失败时给出原因
+          migrationRequired: r.formatStatus === 'migration-required' || undefined,
         };
       }).filter(r => r.id);
 

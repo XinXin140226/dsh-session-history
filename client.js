@@ -18,7 +18,6 @@ window.__ModuleLoader__.load({
       sessions: 'api/session-history.sessions',
       workspaces: 'api/session-history.workspaces',
       export: 'api/session-history.export',
-      download: 'api/session-history.download',
       cache: 'api/session-history.cache',
       originals: 'api/session-history.originals',
       originalsClear: 'api/session-history.originals.clear',
@@ -571,10 +570,6 @@ window.__ModuleLoader__.load({
             done?.name && revealCap !== 'none' ? h('button', { style: s.btn(), onClick: () => doReveal(done.name) }, L('打开所在文件夹', 'Open folder')) : null,
             done?.path ? h('button', { style: s.btn(), onClick: () => doCopy(done.path) }, L('复制路径', 'Copy path')) : null,
 
-            done && !done.saved ? h('a', {
-              style: { ...s.btn('primary'), textDecoration: 'none' },
-              href: apiUrl(`${API.download}?name=${encodeURIComponent(done.name)}`),
-            }, L('下载', 'Download')) : null,
           ),
           done ? h('div', { style: s.hint }, done.saved
             ? L(`已导出 ${done.exported} 个，${fmtSize(done.bytes)}。文件在手机「下载/DSHA/」里：${done.name}`,

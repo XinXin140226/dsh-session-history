@@ -132,6 +132,14 @@ console.log('导入的头部 cwd 与模式:', JSON.stringify(headers.map(h => ({
 
 const list = await call('/api/session-history.sessions');
 console.log('会话列表:', list.ok, list.rows?.length, '条，其中导入标记', list.rows?.filter(r => r.imported).length);
+// 0.5.0 修复：已导入记账（之前 importedIds 存的是记录对象，这里永远是 0）
+const importedRows = list.rows?.filter(r => r.imported) ?? [];
+const importFlagOk = importedRows.length === 3 && importedRows.every(r => picked.length === 3);
+let listOnlyImported = { rows: [] };
+try { listOnlyImported = await call('/api/session-history.sessions?onlyImported=1'); } catch { /* 参数处理失败要报 */ }
+const onlyOk = (listOnlyImported.rows?.length ?? 0) === 3;
+console.log('导入标记:', importFlagOk, '只看导入的:', onlyOk, '条');
+if (!importFlagOk || !onlyOk) { process.env.ROUTES_IMPORTED_FAIL = '1'; }
 
 const expAll = await call('/api/session-history.export', { method: 'POST', body: { ids: list.rows.map(r => r.id) } });
 const multiOk = expAll.ok && expAll.name === '多个对话聊天记录（3个）.zip' && expAll.exported === 3;
@@ -141,9 +149,11 @@ const expOne = await call('/api/session-history.export', { method: 'POST', body:
 const oneOk = expOne.ok && /\.zip$/.test(expOne.name) && expOne.name !== expAll.name;
 console.log('单个导出:', expOne.ok, '文件', expOne.name, oneOk ? 'OK' : '不对');
 
-const dl = await call('/api/session-history.download?name=' + encodeURIComponent(expAll.name));
-console.log('下载:', dl.buffer.length, '字节', dl.ct);
-writeFileSync('/tmp/test-routes-download.zip', dl.buffer);
+// 0.4.5 起单文件下载入口已删除：路由不再注册，文件本身在导出目录里
+let dlGone = false;
+try { await call('/api/session-history.download?name=' + encodeURIComponent(expAll.name)); }
+catch { dlGone = true; }
+console.log('下载入口已删除:', dlGone);
 
 // 打开所在位置：测试环境不碰宿主桥，只校验越界拦截和返回形状
 const revealOk = await call('/api/session-history.reveal', { method: 'POST', body: { name: expAll.name } });
@@ -162,13 +172,14 @@ const cfg2 = await call('/api/session-history.settings.save', { method: 'POST', 
 const cfg3 = await call('/api/session-history.settings.save', { method: 'POST', body: { patch: { searchPreset: true } } });
 console.log('设置保存:', cfg2.ok, '旧开关被拒:', cfg3.ok === false);
 
-const bad = await call('/api/session-history.download?name=../../etc/passwd');
-console.log('路径穿越拦截:', bad.ok === false, bad.error);
+// 路径穿越仍在"打开位置"路由上被拦截（导出文件必须落在导出目录内）
+const bad = await call('/api/session-history.reveal', { method: 'POST', body: { name: '../../etc/passwd' } });
+console.log('路径穿越拦截:', bad.ok === false);
 
 await ctx.fiber.dispose();
 const ok = scan.ok && cat.rows.length === FIX.count && modesOk && wsOk && badMode.ok === false
-  && importOk && list.rows.length === 3 && multiOk && oneOk
-  && dl.buffer.length === expAll.bytes && revealShapeOk && revealBad.ok === false && capOk
+  && importOk && importFlagOk && onlyOk && list.rows.length === 3 && multiOk && oneOk
+  && dlGone && expAll.bytes > 0 && revealShapeOk && revealBad.ok === false && capOk
   && cfg2.ok && cfg3.ok === false && bad.ok === false;
 console.log(ok ? 'ROUTES_TEST_OK' : 'ROUTES_TEST_FAIL');
 process.exit(ok ? 0 : 1);

@@ -1,5 +1,5 @@
 // 0.4.3：按应用名搜文件管理器的纯函数回归（不碰网络、不启动任何应用）
-import { parseAppsListing, rankFileManagerCandidates, desktopRevealCommands, DESKTOP_FILE_MANAGERS } from '../lib/host/routes.mjs';
+import { parseAppsListing, rankFileManagerCandidates, desktopRevealCommands, DESKTOP_FILE_MANAGERS } from '../lib/host/bridge.mjs';
 
 let bad = 0;
 const check = (label, got, want) => {

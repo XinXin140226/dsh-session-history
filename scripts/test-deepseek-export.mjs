@@ -97,6 +97,37 @@ const parsed = parseSession(s, { toolSummary: true });
 check('现有解析器能解析', parsed !== undefined && JSON.stringify(parsed).includes('你好呀'));
 check('解析出两轮消息', JSON.stringify(parsed).includes('你好') && JSON.stringify(parsed).includes('想想'));
 
+// 0.5.0：插件自己的包（schema=dsh-session-history/export + data/*.json）目录识别与官方字段补齐
+const PLUGIN_DIR = '/tmp/test-deepseek-export-plugin';
+mkdirSync(PLUGIN_DIR, { recursive: true });
+const exchange = {
+  schema: 'dsh-session-history/exchange',
+  version: 1,
+  origin: { sessionId: 'session-x', imported: false },
+  title: '插件包会话',
+  pinned: true,
+  createdAt: T0,
+  turns: [
+    { index: 1, at: T0, user: [{ kind: 'text', text: '问一句' }], assistant: [{ kind: 'reasoning', text: '想一下' }, { kind: 'text', text: '答一句' }] },
+  ],
+};
+const pluginZip = PLUGIN_DIR + '/plugin.zip';
+writeFileSync(pluginZip, buildZip([
+  { name: 'manifest.json', data: JSON.stringify({ schema: 'dsh-session-history/export', version: 2, exportedAt: new Date(T0).toISOString(), sessions: [], data: ['data/插件包会话.json'], failed: 0 }) },
+  { name: 'data/插件包会话.json', data: JSON.stringify(exchange) },
+]));
+const pcat = await readCatalog(pluginZip);
+check('插件包能列出会话', pcat.length === 1 && pcat[0].kind === 'exchange', JSON.stringify(pcat.map(c => [c.kind, c.originId])));
+check('插件包保留置顶', pcat[0].pinned === true);
+
+// 插件包导入端补齐官方消息字段
+const { exchangeToDeepSeek } = await import('../lib/plan/importer.mjs');
+const conv = exchangeToDeepSeek(exchange);
+check('补齐会话键顺序', JSON.stringify(Object.keys(conv)) === JSON.stringify(['id', 'title', 'pinned', 'current_message_id', 'inserted_at', 'updated_at', 'messages']), JSON.stringify(Object.keys(conv)));
+check('消息 id 从 1 连续且成链', conv.messages.length === 2 && conv.messages[0].id === 1 && conv.messages[1].id === 2 && conv.messages[0].parent_id === null && conv.messages[1].parent_id === 1);
+check('消息含官方字段', conv.messages[1].status === 'FINISHED' && conv.messages[1].thinking_enabled === true && conv.messages[1].search_enabled === false && conv.messages[1].accumulated_token_usage === 0 && typeof conv.messages[1].inserted_at === 'string');
+check('补链后可被解析器吃下', parseSession(conv, { toolSummary: 'line' }).turns.length === 1);
+
 // 图片条目确实在包里
 const zip = await openZip(officialZip);
 try {
