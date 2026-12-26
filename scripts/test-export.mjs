@@ -55,8 +55,17 @@ try {
   const names = [...zip.entries.keys()];
   const mf = JSON.parse(await zip.read('manifest.json'));
   if (mf.export_format_version !== 3) problems.push('manifest 缺 export_format_version 3');
+  if (Object.keys(mf).join(',') !== 'export_format_version') problems.push('manifest 夹带插件字段：' + Object.keys(mf).join(','));
   if (!names.includes('user.json')) problems.push('缺 user.json');
   if (!names.includes('manifest.json')) problems.push('缺 manifest.json');
+  if (!names.includes('chat_session_index.json')) problems.push('缺 chat_session_index.json');
+  const extraFiles = names.filter(n => n.startsWith('sessions/') || n.startsWith('data/'));
+  if (extraFiles.length > 0) problems.push('夹带插件私有文件：' + extraFiles.slice(0, 3).join(','));
+  const idx = JSON.parse(await zip.read('chat_session_index.json'));
+  if (!Array.isArray(idx) || idx.length !== ids.length) problems.push('索引条目数不对：' + (Array.isArray(idx) ? idx.length : '非数组'));
+  for (const entry of idx) {
+    if (Object.keys(entry).join(',') !== 'id,title,pinned,message_count,inserted_at,updated_at') problems.push('索引条目键不对：' + Object.keys(entry).join(','));
+  }
   for (const name of names) {
     if (!name.startsWith('chat_sessions/') || !name.endsWith('.json') || name.includes('_files/')) continue;
     const one = JSON.parse(await zip.read(name));
@@ -84,7 +93,7 @@ const ok = exp.exported === ids.length && exp.failed === 0 && exp.bytes > 1000;
 // readCatalog 已在文件上方导入
 const back = await readCatalog(OUT);
 console.log('回读清单:', back.length, '条，类型', back[0]?.kind);
-if (back.length !== ids.length || back[0]?.kind !== 'exchange') {
+if (back.length !== ids.length || back[0]?.kind !== 'deepseek') {
   console.log('EXPORT_TEST_FAIL 闭环读取不对');
   process.exit(1);
 }
