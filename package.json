@@ -1,6 +1,6 @@
 {
   "name": "dsh-session-history",
-  "version": "0.5.0",
+  "version": "0.5.1.1",
   "description": "Import DeepSeek app chat exports into DSH sessions and export them back",
   "license": "MIT",
   "type": "module",
@@ -18,7 +18,9 @@
     "icon.svg",
     "lib/**/*.mjs",
     "README.md",
-    "LICENSE"
+    "LICENSE",
+    "scripts/*.mjs",
+    "docs/*.md"
   ],
   "dsh": {
     "bundle": {
