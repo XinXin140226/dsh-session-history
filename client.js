@@ -419,8 +419,8 @@ window.__ModuleLoader__.load({
               }, m.name || m.id)),
             ),
             h('div', { style: s.hint }, isPluginPack
-              ? L('插件自己的包默认 ptc。', 'This plugin picks ptc for its own packages.')
-              : L('官方包默认极简。', 'Official packages default to minimal.')),
+              ? L('旧版插件包默认 ptc。', 'Older plugin packages default to ptc.')
+              : L('官方格式默认极简。', 'Official packages default to minimal.')),
           ),
           h('div', { style: s.row },
             h('button', {
@@ -542,6 +542,8 @@ window.__ModuleLoader__.load({
           ),
           h('div', { style: s.hint }, L('导出的是标准 DeepSeek 数据包结构（manifest.json / user.json / chat_sessions），别的工具也能读，不只是本插件能导入。',
             'The zip follows the standard DeepSeek data-package layout (manifest.json / user.json / chat_sessions), so other tools can read it too.')),
+          h('div', { style: s.hint }, L('注意：导入过的会话会按原始片段导出，提问、回复、思考、检索记录、内容提示、附件元数据和图片都在；DSH 里新聊的消息只保留文字、思考和图片；DSH 原生工具调用和命令结果不写进包。非图片附件官方原包本身也没有文件字节，只保留元数据。需要完整留档请保留 DeepSeek 官方原始导出包。',
+            'Note: imported sessions are exported from their original fragments, including prompts, replies, reasoning, search records, notices, attachment metadata and images. Messages written in DSH keep text, reasoning and images. Tool calls and command results made natively in DSH are not exported. The original DeepSeek export does not contain non-image file bytes either, only metadata. Keep the original DeepSeek export for full archiving.')),
           h('div', { style: s.list },
             ...filtered.slice(0, 300).map(r => h('label', { key: r.id, style: s.item },
               h('input', {
@@ -578,8 +580,8 @@ window.__ModuleLoader__.load({
               `Exported ${done.exported}, ${fmtSize(done.bytes)}. Save failed: ${done.saveReason ?? 'unknown'}. File at: ${done.path}`)) : null,
           done?.formatVersion ? h('div', { style: s.hint }, L(`包结构：deepseek_data v${done.formatVersion}（manifest / user / chat_sessions）`, `Package format: deepseek_data v${done.formatVersion} (manifest / user / chat_sessions)`)) : null,
           done && (done.images > 0 || done.imagesSkipped > 0)
-            ? h('div', { style: s.hint }, L(`图片：带上了 ${done.images ?? 0} 张原图，${done.imagesSkipped ?? 0} 张只有压缩后的副本所以没带。`,
-              `Images: ${done.images ?? 0} originals included, ${done.imagesSkipped ?? 0} skipped (only a compressed copy exists).`))
+            ? h('div', { style: s.hint }, L(`图片：带上了 ${done.images ?? 0} 张，${done.imagesSkipped ?? 0} 张因读不到字节而跳过。`,
+              `Images: ${done.images ?? 0} included, ${done.imagesSkipped ?? 0} skipped because bytes were unavailable.`))
             : null,
           revealMsg ? h('div', { style: s.hint }, revealMsg) : null,
           error ? h('div', { style: s.err }, error) : null,
@@ -604,6 +606,7 @@ window.__ModuleLoader__.load({
       const [updateBusy, setUpdateBusy] = useState(false);
       const [updateMsg, setUpdateMsg] = useState('');
       const [originalInfo, setOriginalInfo] = useState(null);
+      const [compat, setCompat] = useState([]);
 
       const loadCache = useCallback(async () => {
         setCacheBusy(true);
@@ -673,6 +676,7 @@ window.__ModuleLoader__.load({
           if (typeof d.version === 'string') setVersion(d.version);
           if (typeof d.config?.resolvedTier === 'string') setResolvedTier(d.config.resolvedTier);
           if (typeof d.config?.tierBasis === 'string') setTierBasis(d.config.tierBasis);
+          setCompat(Array.isArray(d.compat) ? d.compat : []);
         }).catch((e) => setError(e.message));
         loadCache();
       }, [loadCache]);
@@ -725,6 +729,10 @@ window.__ModuleLoader__.load({
       if (config === null) return h('div', { style: s.card }, h('div', { style: s.hint }, error || '正在读取配置'));
 
       return h('div', { style: s.page },
+        compat.length > 0 ? h('div', { style: { ...s.card, borderColor: C.err, color: C.err, fontSize: 13 } },
+          L('当前 DSH 版本和插件不完全兼容：', 'This DSH build is not fully compatible:'),
+          compat.join('；'),
+        ) : null,
         h('div', { style: s.card },
           toggle('provenance', '写入来源说明', '在每轮对话开头加一行说明，讲清这段记录的来历'),
           toggle('images', '导入图片（实验性）', '按需开启。图片按长边 2048 与质量八成五适度压缩，失败的单张只留文件名'),
