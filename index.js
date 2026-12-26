@@ -2,7 +2,7 @@
 // 能力：清单读取、后台导入、单个与批量导出、任务状态、取消，以及界面路由。
 import Schema from '@deepseek-ai/schemastery';
 import { mkdirSync } from 'node:fs';
-import { mkdir, realpath } from 'node:fs/promises';
+import { mkdir, realpath, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { homedir } from 'node:os';
 import { detectTier, tierParams, createRuntimeGovernor } from './lib/caps/tiers.mjs';
@@ -83,6 +83,8 @@ export async function apply(ctx, config) {
   const cacheStamp = join(dataDir, 'cache-clean.stamp');
   const uploadDir = join(dataDir, 'uploads');
   const originals = new OriginalStore(join(dataDir, 'originals'));
+  // 导出图片的回退来源：DSH 自带的附件对象，按内容哈希放在 DSH_HOME/attachments/v1/objects
+  const attachmentsRoot = join(dshHome, 'attachments', 'v1');
   mkdirSync(importCwd, { recursive: true });
   mkdirSync(exportsDir, { recursive: true });
 
@@ -98,8 +100,14 @@ export async function apply(ctx, config) {
   let lastProgress;
   const progress = new TaskProgress((state) => { lastProgress = state; }, params.throttleMs);
 
+  // DSH 版本兼容检查：把缺失的接口列出来，导入页和设置页能直接显示原因
+  const compat = [];
+  if (!persistence) compat.push('没有会话持久化服务（sessionPersistence），当前 DSH 版本可能不兼容');
+  else if (typeof persistence.create !== 'function') compat.push('会话持久化服务缺少 create 接口，当前 DSH 版本可能不兼容');
+  if (!sessionQuery && !persistence) compat.push('没有会话查询服务，导出不可用');
+
   const caps = {
-    import: Boolean(persistence),
+    import: Boolean(persistence) && typeof persistence.create === 'function',
     export: Boolean(sessionQuery) || Boolean(persistence),
     images: Boolean(attachments) && config.images,
     device: {
@@ -225,6 +233,28 @@ export async function apply(ctx, config) {
     attachments,
     withImages: config.images && Boolean(attachments),
     originals,
+    async attachmentBytes({ ref, id } = {}) {
+      try {
+        if (ref !== null && typeof ref === 'object' && typeof attachments?.fileHostPath === 'function') {
+          const hostPath = attachments.fileHostPath(ref);
+          if (typeof hostPath === 'string' && hostPath !== '') {
+            return { bytes: new Uint8Array(await readFile(hostPath)) };
+          }
+        }
+      } catch {
+        // 不是本机文件存储就继续按哈希找
+      }
+      const sha = String(id ?? '').replace(/^sha256:/, '');
+      if (/^[0-9a-f]{64}$/i.test(sha)) {
+        try {
+          const bytes = new Uint8Array(await readFile(join(attachmentsRoot, 'objects', sha.slice(0, 2), sha)));
+          return { bytes };
+        } catch {
+          return undefined;
+        }
+      }
+      return undefined;
+    },
     // 没显式选工作区时落到注册表的第一个工作区；读不到才退回插件数据目录。
     // 0.3.0 的工作区登记会校验会话头里的 cwd 与工作区规范路径一致：一律先过 realpath，
     // 登记前目录必须已存在，先建出来再登记。
@@ -242,12 +272,13 @@ export async function apply(ctx, config) {
 
   const service = {
     caps,
+    compat,
     async catalog(zipPath) {
-      if (!caps.import) throw new Error('当前环境不能导入');
+      if (!caps.import) throw new Error('当前环境不能导入：' + (compat.join('；') || '缺少会话服务'));
       return readCatalog(zipPath);
     },
     startImport(zipPath, selectedIds, options = {}) {
-      if (!caps.import) throw new Error('当前环境不能导入');
+      if (!caps.import) throw new Error('当前环境不能导入：' + (compat.join('；') || '缺少会话服务'));
       if (progress.get().running) throw new Error('已有任务在跑');
       const runServices = { ...services };
       if (options.withImages === true) runServices.withImages = true;
@@ -273,7 +304,7 @@ export async function apply(ctx, config) {
     },
     importAndWait(zipPath, selectedIds) { return runImport({ zipPath, selectedIds, services }); },
     startExport(sessionIds, outPath, options = {}) {
-      if (!caps.export) throw new Error('当前环境不能导出');
+      if (!caps.export) throw new Error('当前环境不能导出：' + (compat.join('；') || '缺少会话服务'));
       if (progress.get().running) throw new Error('已有任务在跑');
       const importedSet = new Set(options.importedIds ?? [...importedIds]);
       const promise = runExport({
@@ -417,6 +448,8 @@ export async function apply(ctx, config) {
         latest: info.version,
         tag: info.tag,
         via: info.via,
+        sha256: info.sha256,
+        verified: typeof info.sha256 === 'string',
         newer: compareVersion(info.version, VERSION) > 0,
         linked: install.linked,
       };
@@ -435,11 +468,11 @@ export async function apply(ctx, config) {
       const info = await checkLatest();
       if (!info.ok) return { ok: false, error: info.error, errors: info.errors };
       if (compareVersion(info.version, VERSION) <= 0) return { ok: false, error: '已经是最新版本', current: VERSION };
-      const got = await downloadAsset({ version: info.version, dataDir });
+      const got = await downloadAsset({ version: info.version, dataDir, expectedSha256: info.sha256 });
       if (!got.ok) return { ok: false, error: got.error, errors: got.errors };
       const installed = await installPackage({ tgzPath: got.path, profile: process.env.DSH_PROFILE ?? 'web' });
       if (!installed.ok) return { ok: false, error: '安装命令执行失败', command: installed.command, output: installed.output };
-      return { ok: true, from: VERSION, to: info.version, bytes: got.bytes, sha256: got.sha256, command: installed.command, restartRequired: true };
+      return { ok: true, from: VERSION, to: info.version, bytes: got.bytes, sha256: got.sha256, verified: got.verified === true, command: installed.command, restartRequired: true };
     },
     config: {
       timeStrategy: config.timeStrategy,
