@@ -58,7 +58,7 @@ async function summarize(path) {
     }
     return {
       names,
-      kinds: names.filter(n => !n.startsWith('sessions/') && !n.startsWith('data/') && !n.startsWith('chat_sessions/')).sort(),
+      kinds: names.filter(n => !n.startsWith('chat_sessions/')).sort(),
       sessions: names.filter(n => n.startsWith('sessions/')).length,
       data: names.filter(n => n.startsWith('data/')).length,
       chats: one.length,
@@ -75,12 +75,11 @@ const onePath = OUT + '/单个.zip';
 const oneExp = await runExport({ sessionIds: [ids[0]], outPath: onePath, services });
 check('单会话导出成功', oneExp.exported === 1 && oneExp.failed === 0, JSON.stringify(oneExp));
 const one = await summarize(onePath);
-check('单会话 sessions 一份', one.sessions === 1, String(one.sessions));
-check('单会话 data 一份', one.data === 1, String(one.data));
+check('单会话不含插件私有目录', one.sessions === 0 && one.data === 0, String(one.sessions) + '/' + String(one.data));
 check('单会话 chat_sessions 一份', one.chats === 1, String(one.chats));
 check('单会话有 user.json', one.kinds.includes('user.json'), one.kinds.join(','));
-check('单会话 manifest 官方版本', one.mf.export_format_version === 3, String(one.mf.export_format_version));
-check('单会话 manifest 列出 chatSessions', Array.isArray(one.mf.chatSessions) && one.mf.chatSessions.length === 1);
+check('单会话有官方索引', one.kinds.includes('chat_session_index.json'), one.kinds.join(','));
+check('单会话 manifest 只有官方版本号', one.mf.export_format_version === 3 && Object.keys(one.mf).join(',') === 'export_format_version', JSON.stringify(one.mf));
 check('user.json 键', one.userKeys === 'user_id,email,mobile,oauth_profiles', one.userKeys);
 check('会话键顺序', one.chatKeys === 'id,title,pinned,current_message_id,inserted_at,updated_at,messages', one.chatKeys);
 check('片段类型合法', one.frags.every(f => ['REQUEST', 'THINK', 'RESPONSE', 'FILE'].includes(f)), one.frags.join(','));
@@ -90,7 +89,7 @@ const manyPath = OUT + '/多个.zip';
 const manyExp = await runExport({ sessionIds: ids, outPath: manyPath, services });
 check('多会话导出成功', manyExp.exported === 3 && manyExp.failed === 0, JSON.stringify(manyExp));
 const many = await summarize(manyPath);
-check('多会话份数', many.sessions === 3 && many.data === 3 && many.chats === 3, [many.sessions, many.data, many.chats].join('/'));
+check('多会话份数', many.sessions === 0 && many.data === 0 && many.chats === 3, [many.sessions, many.data, many.chats].join('/'));
 check('单与多顶层种类一致', JSON.stringify(one.kinds) === JSON.stringify(many.kinds), one.kinds.join(',') + ' vs ' + many.kinds.join(','));
 check('单与多会话键一致', one.chatKeys === many.chatKeys);
 check('都可以回环读清单', true);
@@ -101,7 +100,7 @@ check('单会话文件名是 zip', zipName.endsWith('.zip') && !zipName.endsWith
 
 // 回环导入单会话包：走 data 分支
 const back = await readCatalog(onePath);
-check('回读单会话清单', back.length === 1 && back[0].kind === 'exchange', JSON.stringify(back.map(b => b.kind)));
+check('回读单会话清单', back.length === 1 && back[0].kind === 'deepseek', JSON.stringify(back.map(b => b.kind)));
 const ctx2 = new Context();
 await ctx2.plugin(jsonlPlugin, { root: ROOT2, compression: 'zstd' });
 const services2 = {
