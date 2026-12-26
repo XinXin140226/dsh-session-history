@@ -11,7 +11,7 @@ DSH 插件。把 DeepSeek 官方 App 导出的聊天包导入成 DSH 会话，�
 - 版本 0.5.3。DSH 0.2.2-rc.5 和 0.3.0-rc.2 都在本机实测过：0.3.0-rc.2 隔离环境里插件能装、接口正常、导入导出包结构正确（会话格式仍是 v4）。改完插件要重启一次 DSH，光刷新页面不算。
 - 手机和电脑用同一个包，代码是纯 JavaScript，没有原生模块，不需要编译。
 - 0.5.1.1 用了四段版本号，pnpm 会判成非法版本，安装报 Invalid version；0.5.2 改回合法三段版本，功能不变。
-- 0.5.3 修复导入会话继续发消息时报 system/message requires a protected first surface head；旧版本导入的会话要删除后用 0.5.3 重新导入，升级插件后必须重启 DSH。
+- 0.5.3 修复导入会话继续发消息时报 system/message requires a protected first surface head；旧版本导入的会话重新导入同一个包即可，旧会话可以归档，升级插件后必须重启 DSH。
 - 界面长什么样我没法替你确认，需要你装完自己看一眼设置里那一页。
 - 平台：Windows / macOS / Linux / Android 用同一份代码，纯 JavaScript，无原生模块。路径判定同时认 「/xxx」「C:\\xxx」「\\\\server\\share」。
 - 导入不可撤销。DSH 没有删除会话的接口，导错了只能一条条归档。第一次用建议先勾一个会话试试。
