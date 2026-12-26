@@ -167,7 +167,7 @@ const capOk = ['bridge', 'desktop', 'none'].includes(caps.reveal);
 console.log('能力位:', JSON.stringify(caps.config === undefined ? caps : caps), capOk ? 'OK' : '不对');
 
 const cfg1 = await call('/api/session-history.settings');
-console.log('设置读取:', cfg1.ok, JSON.stringify(cfg1.config));
+console.log('设置读取:', cfg1.ok, JSON.stringify(cfg1.config), '兼容提示:', Array.isArray(cfg1.compat) ? cfg1.compat.length : '无');
 const cfg2 = await call('/api/session-history.settings.save', { method: 'POST', body: { patch: { toolSummary: 'queries' } } });
 const cfg3 = await call('/api/session-history.settings.save', { method: 'POST', body: { patch: { searchPreset: true } } });
 console.log('设置保存:', cfg2.ok, '旧开关被拒:', cfg3.ok === false);
