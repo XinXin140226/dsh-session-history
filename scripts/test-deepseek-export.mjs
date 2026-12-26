@@ -2,7 +2,7 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { openZip } from '../lib/zip/reader.mjs';
 import { buildZip } from '../lib/zip/writer.mjs';
-import { buildDeepSeekSession, buildManifest, buildUser, isoOf } from '../lib/report/deepseek-export.mjs';
+import { buildDeepSeekSession, buildManifest, buildUser, isoOf, buildChatSessionIndex } from '../lib/report/deepseek-export.mjs';
 import { readCatalog } from '../lib/plan/importer.mjs';
 import { parseSession } from '../lib/deepseek/parse.mjs';
 
@@ -69,9 +69,14 @@ check('isoOf 兜底', isoOf('x', 'FALLBACK') === 'FALLBACK' && isoOf(T0, 'F') ==
 // user.json / manifest.json
 const user = buildUser();
 check('user.json 键', JSON.stringify(Object.keys(user)) === JSON.stringify(['user_id', 'email', 'mobile', 'oauth_profiles']));
-const mf = buildManifest({ exportedAt: new Date(T0).toISOString(), sessions: ['sessions/a.md'], data: ['data/a.json'], chatSessions: ['chat_sessions/s1.json'], failed: 0, images: 1, imagesSkipped: 0 });
+const mf = buildManifest();
 check('manifest 官方版本号', mf.export_format_version === 3);
-check('manifest 保留插件键', mf.schema === 'dsh-session-history/export' && Array.isArray(mf.data) && mf.chatSessions.length === 1);
+check('manifest 只有官方键', Object.keys(mf).join(',') === 'export_format_version', Object.keys(mf).join(','));
+const idx = buildChatSessionIndex([s]);
+check('索引条目键与官方一致', idx.length === 1 && Object.keys(idx[0]).join(',') === 'id,title,pinned,message_count,inserted_at,updated_at', JSON.stringify(idx[0]));
+check('索引消息数', idx[0].message_count === s.messages.length);
+const idxFromCount = buildChatSessionIndex([{ id: 's1', title: 't', pinned: false, message_count: s.messages.length, inserted_at: s.inserted_at, updated_at: s.updated_at }]);
+check('索引接受仅含 message_count 的条目', idxFromCount[0].message_count === s.messages.length, String(idxFromCount[0].message_count));
 
 // 目录识别：真官方包没有 chat_session_index.json，标题要从会话文件里取
 const OFFICIAL_DIR = '/tmp/test-deepseek-export';
