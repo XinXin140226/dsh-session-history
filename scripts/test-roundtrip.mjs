@@ -1,4 +1,4 @@
-// 0.5.1.1：导入再导出往返自测。工具检索、内容提示、图片、附件元数据、置顶、续聊都不丢。
+// 0.5.2：导入再导出往返自测。工具检索、内容提示、图片、附件元数据、置顶、续聊都不丢。
 import { writeFileSync, rmSync, mkdirSync } from 'node:fs';
 import { Context } from '@deepseek-ai/cordis';
 import { apply as jsonlPlugin } from '@deepseek-ai/dsh-session-persistence-jsonl';
