@@ -37,10 +37,10 @@ const sumLine = sumHex + '  dsh-session-history-9.9.9.tgz';
 const sumOk = parseSha256Sums(sumLine, 'dsh-session-history-9.9.9.tgz') === sumHex && parseSha256Sums(sumLine, 'other.tgz') === undefined;
 console.log('摘要校验工具:', sumOk);
 
-// 四段版本号 0.5.1.1 也要能比较，否则老用户收不到小修补
-const verOk = normalizeVersion('v0.5.1.1') === '0.5.1.1' && normalizeVersion('v0.5.0') === '0.5.0'
+// 旧的四段版本 0.5.1.1 也要能比较，保证已装旧版的用户能升到 0.5.2
+const verOk = normalizeVersion('v0.5.1.1') === '0.5.1.1' && normalizeVersion('v0.5.2') === '0.5.2'
   && compareVersion('0.5.1.1', '0.5.1') === 1 && compareVersion('0.5.1', '0.5.1.1') === -1
-  && compareVersion('0.5.1.1', '0.5.1.1') === 0;
+  && compareVersion('0.5.1.1', '0.5.1.1') === 0 && compareVersion('0.5.2', '0.5.1.1') === 1;
 console.log('版本比较:', verOk);
 
 // 任何 ok:false 都必须带原因，否则前端只能显示通用错误
