@@ -1,4 +1,4 @@
-// 0.5.3 自测：导入会话必须带受保护的 system 头，删掉旧会话后可以重新导入。
+// 0.5.3 自测：导入会话必须带受保护的 system 头，旧版本映射可以重新导入。
 import { Context } from '@deepseek-ai/cordis';
 import { apply as jsonlPlugin } from '@deepseek-ai/dsh-session-persistence-jsonl';
 import { restoreReleasedV4Artifact } from '@deepseek-ai/dsh-session-format-v3-to-v4';
@@ -45,7 +45,7 @@ const check = (name, cond, extra) => {
 };
 
 const catalog = await readCatalog(ZIP);
-const [firstOrigin, secondOrigin] = catalog.map(c => c.originId);
+const [firstOrigin, secondOrigin, thirdOrigin] = catalog.map(c => c.originId);
 const s1 = await runImport({ zipPath: ZIP, selectedIds: [firstOrigin], services });
 check('首轮导入成功', s1.imported === 1 && s1.failed === 0, JSON.stringify(s1));
 
@@ -141,10 +141,20 @@ try {
 }
 check('缺 system 头时会报原错误', badReason.includes('system/message requires a protected first surface head'), badReason);
 
-// 旧映射指向已删除会话时，重新导入不能被跳过。
-idmap.record(secondOrigin, 'session-deleted-old', { title: '旧导入', kind: 'deepseek' });
+// 旧版映射没有 systemHead 标记，即使旧会话还在，也必须允许重新导入。
+const oldMappedSession = idmap.get(firstOrigin);
+idmap.record(secondOrigin, oldMappedSession, { title: '旧版本导入', kind: 'deepseek' });
 const s2 = await runImport({ zipPath: ZIP, selectedIds: [secondOrigin], services });
-check('旧映射失效后可以重新导入', s2.imported === 1 && idmap.get(secondOrigin) !== 'session-deleted-old', JSON.stringify({ s2, mapped: idmap.get(secondOrigin) }));
+check('旧版本映射可以重新导入', s2.imported === 1 && idmap.get(secondOrigin) !== oldMappedSession,
+  JSON.stringify({ s2, mapped: idmap.get(secondOrigin) }));
+check('重新导入后写入新标记', idmap.recordOf(secondOrigin)?.systemHead === true,
+  JSON.stringify(idmap.recordOf(secondOrigin)));
+
+// 带新标记但旧会话已被删掉的映射，也不能挡住重新导入。
+idmap.record(thirdOrigin, 'session-deleted-old', { title: '已删除', kind: 'deepseek', systemHead: true });
+const s3 = await runImport({ zipPath: ZIP, selectedIds: [thirdOrigin], services });
+check('映射指向已删除会话时可以重新导入', s3.imported === 1 && idmap.get(thirdOrigin) !== 'session-deleted-old',
+  JSON.stringify({ s3, mapped: idmap.get(thirdOrigin) }));
 
 if (fails.length > 0) {
   console.log('CONTINUE_FAIL', fails.length, fails.join('; '));
