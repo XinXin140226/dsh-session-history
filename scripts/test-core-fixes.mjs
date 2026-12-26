@@ -56,6 +56,7 @@ check('释放后锁文件消失', !fsMod.existsSync(lockFile));
 const z64 = buildZip([{ name: 'a.txt', data: 'hello zip64' }, { name: 'b.txt', data: 'x'.repeat(50000) }], { forceZip64: true });
 writeFileSync(TMP + '/z64.zip', z64);
 const rz = await openZip(TMP + '/z64.zip');
+check('随机读模式不整包加载', rz.stats.mode === 'random' && rz.stats.wholeLoaded === false, rz.stats.mode + '/' + rz.stats.wholeLoaded);
 check('ZIP64 reader 条目数', rz.entryCount === 2, String(rz.entryCount));
 check('ZIP64 读回内容', (await rz.read('a.txt')).toString() === 'hello zip64');
 check('ZIP64 读回大文件', (await rz.read('b.txt')).length === 50000);
