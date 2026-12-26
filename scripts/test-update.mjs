@@ -1,5 +1,6 @@
 // 更新接口的失败分支必须带原因，不能只剩「请求失败（200）」
 import { apply, Config } from '../index.js';
+import { sha256Hex, parseSha256Sums, normalizeVersion, compareVersion } from '../lib/host/update.mjs';
 
 const handlers = new Map();
 const conn = { fetch: { register: d => handlers.set(d.path, d) } };
@@ -30,8 +31,20 @@ console.log('检查:', check.status, JSON.stringify(check.data).slice(0, 140));
 const applyNoForce = await post('/api/session-history.update.apply', {});
 console.log('不带 force:', applyNoForce.status, JSON.stringify(applyNoForce.data).slice(0, 140));
 
+// 摘要工具：SHA256SUMS.txt 解析与哈希计算
+const sumHex = sha256Hex(Buffer.from('x'));
+const sumLine = sumHex + '  dsh-session-history-9.9.9.tgz';
+const sumOk = parseSha256Sums(sumLine, 'dsh-session-history-9.9.9.tgz') === sumHex && parseSha256Sums(sumLine, 'other.tgz') === undefined;
+console.log('摘要校验工具:', sumOk);
+
+// 四段版本号 0.5.1.1 也要能比较，否则老用户收不到小修补
+const verOk = normalizeVersion('v0.5.1.1') === '0.5.1.1' && normalizeVersion('v0.5.0') === '0.5.0'
+  && compareVersion('0.5.1.1', '0.5.1') === 1 && compareVersion('0.5.1', '0.5.1.1') === -1
+  && compareVersion('0.5.1.1', '0.5.1.1') === 0;
+console.log('版本比较:', verOk);
+
 // 任何 ok:false 都必须带原因，否则前端只能显示通用错误
 const failing = [check.data, applyNoForce.data].filter(d => d.ok === false);
-const ok = failing.every(d => typeof d.error === 'string' && d.error !== '');
+const ok = sumOk && verOk && failing.every(d => typeof d.error === 'string' && d.error !== '');
 console.log(ok ? 'UPDATE_TEST_OK' : 'UPDATE_TEST_FAIL');
 process.exit(ok ? 0 : 1);
