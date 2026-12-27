@@ -1,12 +1,14 @@
 // dsh-session-history Client 半边。
 // 设置页：导入、导出、设置三段。侧栏：任务进度条。
-// 颜色只用 DSH 主题 token，浅色与深色跟随系统。
+// 界面样式注入宿主页面，颜色只用 DSH 主题 token，浅色与深色跟随系统。
 window.__ModuleLoader__.load({
   id: 'dsh-session-history',
   factory(require) {
     const React = require('react');
+    let ReactDOM = null;
+    try { ReactDOM = require('react-dom'); } catch { /* 宿主没有 react-dom 时弹层退回普通渲染 */ }
     const h = React.createElement;
-    const { useState, useEffect, useCallback, useMemo } = React;
+    const { useState, useEffect, useCallback, useMemo, useRef } = React;
 
     // 相对路径与官方导出路由一致
     const API = {
@@ -24,22 +26,11 @@ window.__ModuleLoader__.load({
       upload: 'api/session-history.upload',
       reveal: 'api/session-history.reveal',
       update: 'api/session-history.update',
+      updateStatus: 'api/session-history.update.status',
       updateApply: 'api/session-history.update.apply',
       cacheClear: 'api/session-history.cache.clear',
       settings: 'api/session-history.settings',
       settingsSave: 'api/session-history.settings.save',
-    };
-
-    const C = {
-      label1: 'var(--dsw-alias-label-primary)',
-      label2: 'var(--dsw-alias-label-secondary)',
-      bg1: 'var(--dsw-alias-bg-layer-1)',
-      bg2: 'var(--dsw-alias-bg-layer-2)',
-      border: 'var(--dsw-alias-border-l1)',
-      brand: 'var(--dsw-alias-brand-primary)',
-      err: 'var(--dsw-alias-state-error-primary)',
-      ok: 'var(--dsw-alias-state-success-primary)',
-      warn: 'var(--dsw-alias-state-warn-primary)',
     };
 
     // 中英二选一：浏览器语言决定，环境里没有 navigator 时按中文
@@ -51,28 +42,35 @@ window.__ModuleLoader__.load({
     const L = (zh, en) => (isZh ? zh : en);
     const TITLE = L('聊天记录迁移', 'Chat history migration');
 
-    // 路由注册在站点根下的 /api/...，前端必须用绝对路径拼，
-    // 否则页面在带层级的地址上打开时，相对路径会被解析到下一层而 404。
-    const ORIGIN = (() => {
-      try { return String(globalThis.location?.origin ?? ''); } catch { return ''; }
-    })();
-    const apiUrl = (path) => `${ORIGIN}/${String(path).replace(/^\/+/, '')}`;
-
-    // 上次选的导入工作区存在 localStorage：写配置会重启插件，没必要
-    // 绝对路径判定：/xxx、C:\\xxx、\\\\server\\share 都算（Windows 用户也要能手填）
-    const isAbsPath = (p) => typeof p === 'string' && (/^\//.test(p) || /^[A-Za-z]:[\\/]/.test(p) || p.startsWith('\\\\'));
     const PREF_WORKSPACE = 'dsh-session-history.workspace';
+    const GUIDE_KEY = 'dsh-session-history.guideVersion';
+    const GUIDE_VERSION = '1';
+    const STYLE_ID = 'dsh-session-history-style';
+
     function readPref() {
       try { return globalThis.localStorage?.getItem(PREF_WORKSPACE) ?? ''; } catch { return ''; }
     }
     function writePref(value) {
       try { globalThis.localStorage?.setItem(PREF_WORKSPACE, value); } catch { /* 存不了就算了 */ }
     }
+    function readGuideAck() {
+      try { return globalThis.localStorage?.getItem(GUIDE_KEY) ?? ''; } catch { return ''; }
+    }
+    function writeGuideAck() {
+      try { globalThis.localStorage?.setItem(GUIDE_KEY, GUIDE_VERSION); } catch { /* 存不了不影响完成引导 */ }
+    }
 
-    async function getJson(path) {
-      const res = await fetch(apiUrl(path), { headers: { accept: 'application/json' } });
-      const data = await res.json().catch(() => ({ ok: false, error: `响应不是 JSON（${res.status}）` }));
-      if (!data.ok) throw new Error(data.error ?? `请求失败（${res.status}）`);
+    // 路由注册在站点根下的 /api/...，前端必须用绝对路径拼，
+    // 否则页面在带层级的地址上打开时，相对路径会被解析到下一层而 404。
+    const ORIGIN = (() => {
+      try { return String(globalThis.location?.origin ?? ''); } catch { return ''; }
+    })();
+    const apiUrl = (path) => ORIGIN + '/' + String(path).replace(/^\/+/, '');
+
+    async function getJson(path, init) {
+      const res = await fetch(apiUrl(path), { headers: { accept: 'application/json' }, ...(init ?? {}) });
+      const data = await res.json().catch(() => ({ ok: false, error: '响应不是 JSON（' + res.status + '）' }));
+      if (!data.ok) throw new Error(data.error ?? ('请求失败（' + res.status + '）'));
       return data;
     }
 
@@ -83,7 +81,7 @@ window.__ModuleLoader__.load({
         headers: { 'content-type': 'application/json', accept: 'application/json' },
         body: JSON.stringify(body ?? {}),
       });
-      const data = await res.json().catch(() => ({ ok: false, error: `响应不是 JSON（${res.status}）` }));
+      const data = await res.json().catch(() => ({ ok: false, error: '响应不是 JSON（' + res.status + '）' }));
       return { status: res.status, data };
     }
 
@@ -93,69 +91,693 @@ window.__ModuleLoader__.load({
         headers: { 'content-type': 'application/json', accept: 'application/json' },
         body: JSON.stringify(body ?? {}),
       });
-      const data = await res.json().catch(() => ({ ok: false, error: `响应不是 JSON（${res.status}）` }));
-      if (!data.ok) throw new Error(data.error ?? `请求失败（${res.status}）`);
+      const data = await res.json().catch(() => ({ ok: false, error: '响应不是 JSON（' + res.status + '）' }));
+      if (!data.ok) throw new Error(data.error ?? ('请求失败（' + res.status + '）'));
       return data;
     }
 
-    const s = {
-      page: { display: 'flex', flexDirection: 'column', gap: 16, padding: '4px 2px' },
-      tabs: { display: 'flex', gap: 4, borderBottom: `1px solid ${C.border}`, paddingBottom: 8 },
-      tab: (active) => ({
-        appearance: 'none', border: 'none', cursor: 'pointer', padding: '6px 12px',
-        borderRadius: 8, fontSize: 13, fontWeight: active ? 600 : 400,
-        color: active ? C.label1 : C.label2,
-        background: active ? C.bg2 : 'transparent',
-      }),
-      card: { border: `1px solid ${C.border}`, borderRadius: 12, padding: 14, background: C.bg1, display: 'flex', flexDirection: 'column', gap: 10 },
-      row: { display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' },
-      label: { fontSize: 12, color: C.label2 },
-      input: { flex: 1, minWidth: 200, fontSize: 13, padding: '7px 10px', borderRadius: 8, border: `1px solid ${C.border}`, background: C.bg2, color: C.label1, outline: 'none' },
-      btn: (kind) => ({
-        appearance: 'none', cursor: 'pointer', fontSize: 13, padding: '7px 14px', borderRadius: 8,
-        border: kind === 'primary' ? 'none' : `1px solid ${C.border}`,
-        background: kind === 'primary' ? C.brand : 'transparent',
-        color: kind === 'primary' ? '#fff' : C.label1,
-        fontWeight: kind === 'primary' ? 600 : 400,
-      }),
-      list: { border: `1px solid ${C.border}`, borderRadius: 10, maxHeight: 320, overflowY: 'auto', background: C.bg1 },
-      item: { display: 'flex', gap: 10, alignItems: 'flex-start', padding: '8px 12px', borderBottom: `1px solid ${C.border}`, cursor: 'pointer' },
-      title: { fontSize: 13, color: C.label1, lineHeight: 1.45 },
-      meta: { fontSize: 11, color: C.label2, marginTop: 2 },
-      tag: (color) => ({ fontSize: 11, padding: '1px 7px', borderRadius: 999, border: `1px solid ${color}`, color, whiteSpace: 'nowrap' }),
-      bar: { height: 6, borderRadius: 999, background: C.bg2, overflow: 'hidden' },
-      fill: (pct) => ({ height: '100%', width: `${Math.min(100, Math.max(0, pct))}%`, background: C.brand, transition: 'width 200ms ease' }),
-      err: { fontSize: 12, color: C.err },
-      hint: { fontSize: 12, color: C.label2, lineHeight: 1.6 },
-      switchRow: { display: 'flex', gap: 10, alignItems: 'center', justifyContent: 'space-between', padding: '8px 0' },
-    };
-
     function fmtSize(n) {
       if (!Number.isFinite(n)) return '';
-      if (n < 1024) return `${n} B`;
-      if (n < 1024 * 1024) return `${(n / 1024).toFixed(0)} KB`;
-      return `${(n / 1024 / 1024).toFixed(1)} MB`;
+      if (n < 1024) return n + ' B';
+      if (n < 1024 * 1024) return (n / 1024).toFixed(0) + ' KB';
+      return (n / 1024 / 1024).toFixed(1) + ' MB';
     }
 
     function fmtTime(ms) {
       if (!Number.isFinite(ms) || ms <= 0) return '';
       const d = new Date(ms);
       const p = (x) => String(x).padStart(2, '0');
-      return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
+      return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()) + ' ' + p(d.getHours()) + ':' + p(d.getMinutes());
+    }
+
+    function cx() {
+      return Array.prototype.slice.call(arguments).filter(Boolean).join(' ');
+    }
+
+    // 图标路径选自 Lucide（ISC），只保留本插件用到的部分。
+    const ICON_PATHS = {
+      upload: [
+        ['path', { d: 'M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4' }],
+        ['polyline', { points: '17 8 12 3 7 8' }],
+        ['line', { x1: 12, x2: 12, y1: 3, y2: 15 }],
+      ],
+      download: [
+        ['path', { d: 'M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4' }],
+        ['polyline', { points: '7 10 12 15 17 10' }],
+        ['line', { x1: 12, x2: 12, y1: 15, y2: 3 }],
+      ],
+      settings: [
+        ['path', { d: 'M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z' }],
+        ['circle', { cx: 12, cy: 12, r: 3 }],
+      ],
+      sliders: [
+        ['line', { x1: 21, x2: 14, y1: 4, y2: 4 }],
+        ['line', { x1: 10, x2: 3, y1: 4, y2: 4 }],
+        ['line', { x1: 21, x2: 12, y1: 12, y2: 12 }],
+        ['line', { x1: 8, x2: 3, y1: 12, y2: 12 }],
+        ['line', { x1: 21, x2: 16, y1: 20, y2: 20 }],
+        ['line', { x1: 12, x2: 3, y1: 20, y2: 20 }],
+        ['line', { x1: 14, x2: 14, y1: 2, y2: 6 }],
+        ['line', { x1: 8, x2: 8, y1: 10, y2: 14 }],
+        ['line', { x1: 16, x2: 16, y1: 18, y2: 22 }],
+      ],
+      refresh: [
+        ['path', { d: 'M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8' }],
+        ['path', { d: 'M3 3v5h5' }],
+        ['path', { d: 'M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16' }],
+        ['path', { d: 'M16 16h5v5' }],
+      ],
+      check: [
+        ['circle', { cx: 12, cy: 12, r: 10 }],
+        ['path', { d: 'm9 12 2 2 4-4' }],
+      ],
+      alert: [
+        ['path', { d: 'm21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z' }],
+        ['path', { d: 'M12 9v4' }],
+        ['path', { d: 'M12 17h.01' }],
+      ],
+      book: [
+        ['path', { d: 'M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z' }],
+        ['path', { d: 'M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z' }],
+      ],
+      folder: [
+        ['path', { d: 'M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z' }],
+      ],
+      copy: [
+        ['rect', { width: 14, height: 14, x: 8, y: 8, rx: 2, ry: 2 }],
+        ['path', { d: 'M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2' }],
+      ],
+      x: [
+        ['path', { d: 'M18 6 6 18' }],
+        ['path', { d: 'm6 6 12 12' }],
+      ],
+      chevronLeft: [['path', { d: 'm15 18-6-6 6-6' }]],
+      chevronRight: [['path', { d: 'm9 18 6-6-6-6' }]],
+      history: [
+        ['path', { d: 'M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8' }],
+        ['path', { d: 'M3 3v5h5' }],
+        ['path', { d: 'M12 7v5l4 2' }],
+      ],
+      package: [
+        ['path', { d: 'm7.5 4.27 9 5.15' }],
+        ['path', { d: 'M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z' }],
+        ['path', { d: 'm3.3 7 8.7 5 8.7-5' }],
+        ['path', { d: 'M12 22V12' }],
+      ],
+      info: [
+        ['circle', { cx: 12, cy: 12, r: 10 }],
+        ['path', { d: 'M12 16v-4' }],
+        ['path', { d: 'M12 8h.01' }],
+      ],
+      arrowRight: [
+        ['path', { d: 'M5 12h14' }],
+        ['path', { d: 'm12 5 7 7-7 7' }],
+      ],
+    };
+
+    function Icon({ name, size = 18, className = '' }) {
+      const shapes = ICON_PATHS[name] ?? [];
+      return h('svg', {
+        className: cx('dshsh-icon', className),
+        width: size,
+        height: size,
+        viewBox: '0 0 24 24',
+        fill: 'none',
+        stroke: 'currentColor',
+        strokeWidth: 1.8,
+        strokeLinecap: 'round',
+        strokeLinejoin: 'round',
+        'aria-hidden': 'true',
+        focusable: 'false',
+      }, ...shapes.map(([tag, attrs], i) => h(tag, { key: i, ...attrs })));
+    }
+
+    const CSS = `
+.dshsh-root{--dshsh-brand:var(--dsw-alias-brand-primary,var(--dsw-alias-state-business-primary,#4f6ef7));--dshsh-brand-2:var(--dsw-alias-state-business-primary,#4f6ef7);--dshsh-ok:var(--dsw-alias-state-success-primary,#1a9b69);--dshsh-warn:var(--dsw-alias-state-warn-primary,#d08a1e);--dshsh-err:var(--dsw-alias-state-error-primary,#d93025);--dshsh-border:var(--dsw-alias-border-l1,rgb(0 0 0 / 10%));--dshsh-border-2:var(--dsw-alias-border-l2,rgb(0 0 0 / 18%));--dshsh-bg1:var(--dsw-alias-bg-layer-1,#fff);--dshsh-bg2:var(--dsw-alias-bg-layer-2,#f5f6f8);--dshsh-bg3:var(--dsw-alias-bg-layer-3,#eceff4);--dshsh-text1:var(--dsw-alias-label-primary,#1f2329);--dshsh-text2:var(--dsw-alias-label-secondary,#5b6270);--dshsh-text3:var(--dsw-alias-label-tertiary,#8a919e);display:flex;flex-direction:column;gap:16px;max-width:1080px;color:var(--dshsh-text1);font-size:13px;line-height:1.55;-webkit-font-smoothing:antialiased}
+.dshsh-root *,.dshsh-root *::before,.dshsh-root *::after{box-sizing:border-box}
+.dshsh-root :focus-visible{outline:2px solid var(--dshsh-brand);outline-offset:2px}
+.dshsh-root ::selection{background:color-mix(in srgb,var(--dshsh-brand) 22%,transparent)}
+.dshsh-root h2,.dshsh-root h3,.dshsh-root p{margin:0}
+.dshsh-hero{position:relative;overflow:hidden;border:1px solid var(--dshsh-border);border-radius:22px;padding:24px;display:flex;align-items:flex-start;justify-content:space-between;gap:18px;background:var(--dshsh-bg1);background:linear-gradient(150deg,color-mix(in srgb,var(--dshsh-bg2) 88%,transparent),var(--dshsh-bg1));box-shadow:0 18px 50px rgb(0 0 0 / 8%)}
+.dshsh-hero::before{content:"";position:absolute;inset:-55% -12% auto auto;width:360px;height:360px;border-radius:50%;background:radial-gradient(circle,color-mix(in srgb,var(--dshsh-brand) 24%,transparent),transparent 68%);pointer-events:none}
+.dshsh-hero::after{content:"";position:absolute;inset:auto auto -60% -5%;width:300px;height:300px;border-radius:50%;background:radial-gradient(circle,color-mix(in srgb,var(--dshsh-ok) 12%,transparent),transparent 70%);pointer-events:none}
+.dshsh-hero>*{position:relative;z-index:1}
+.dshsh-hero-main{display:flex;align-items:flex-start;gap:14px;min-width:0}
+.dshsh-logo{width:48px;height:48px;border-radius:15px;display:grid;place-items:center;flex:none;color:#fff;background:var(--dshsh-brand);background:linear-gradient(140deg,var(--dshsh-brand),color-mix(in srgb,var(--dshsh-brand-2) 72%,#111));box-shadow:0 10px 24px color-mix(in srgb,var(--dshsh-brand) 28%,transparent)}
+.dshsh-hero-copy{min-width:0}
+.dshsh-kicker{font-size:10.5px;font-weight:720;letter-spacing:.14em;text-transform:uppercase;color:var(--dshsh-text3)}
+.dshsh-title{margin-top:3px!important;font-size:24px;line-height:1.2;letter-spacing:-.5px;font-weight:760}
+.dshsh-subtitle{margin-top:6px!important;max-width:64ch;font-size:12.5px;line-height:1.6;color:var(--dshsh-text2)}
+.dshsh-hero-actions{display:flex;align-items:center;gap:8px;flex:none;flex-wrap:wrap}
+.dshsh-version{display:inline-flex;align-items:center;padding:4px 9px;border:1px solid var(--dshsh-border);border-radius:999px;background:var(--dshsh-bg2);color:var(--dshsh-text2);font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:11px}
+.dshsh-tabs{display:inline-flex;align-self:flex-start;gap:4px;max-width:100%;overflow-x:auto;padding:5px;border:1px solid var(--dshsh-border);border-radius:14px;background:var(--dshsh-bg2);scrollbar-width:none}
+.dshsh-tabs::-webkit-scrollbar{display:none}
+.dshsh-tab{appearance:none;border:0;background:transparent;border-radius:10px;padding:8px 13px;display:inline-flex;align-items:center;justify-content:center;gap:7px;flex:none;color:var(--dshsh-text2);font:inherit;font-size:12.5px;font-weight:600;cursor:pointer;transition:background .18s ease,color .18s ease,box-shadow .18s ease}
+.dshsh-tab:hover{color:var(--dshsh-text1);background:color-mix(in srgb,var(--dshsh-bg1) 62%,transparent)}
+.dshsh-tab.is-active{color:var(--dshsh-text1);background:var(--dshsh-bg1);box-shadow:0 2px 8px rgb(0 0 0 / 9%),inset 0 0 0 1px var(--dshsh-border)}
+.dshsh-panel{display:flex;flex-direction:column;gap:14px;animation:dshsh-rise .32s cubic-bezier(.16,1,.3,1) both}
+.dshsh-card{display:flex;flex-direction:column;gap:12px;padding:18px;border:1px solid var(--dshsh-border);border-radius:18px;background:var(--dshsh-bg1);background:color-mix(in srgb,var(--dshsh-bg2) 72%,transparent);box-shadow:inset 0 1px 0 rgb(255 255 255 / 5%),0 12px 34px rgb(0 0 0 / 7%)}
+.dshsh-card-muted{background:var(--dshsh-bg2);background:color-mix(in srgb,var(--dshsh-bg2) 82%,transparent);box-shadow:none}
+.dshsh-card-head{display:flex;align-items:flex-start;gap:11px}
+.dshsh-step{width:27px;height:27px;border-radius:9px;display:grid;place-items:center;flex:none;background:color-mix(in srgb,var(--dshsh-brand) 14%,var(--dshsh-bg1));color:var(--dshsh-brand);font-size:12px;font-weight:760;border:1px solid color-mix(in srgb,var(--dshsh-brand) 22%,transparent)}
+.dshsh-head-icon{width:34px;height:34px;border-radius:11px;display:grid;place-items:center;flex:none;color:var(--dshsh-brand);background:color-mix(in srgb,var(--dshsh-brand) 12%,var(--dshsh-bg1));border:1px solid color-mix(in srgb,var(--dshsh-brand) 18%,transparent)}
+.dshsh-step-title{font-size:14px;line-height:1.35;font-weight:700}
+.dshsh-step-sub{margin-top:3px;font-size:11.5px;line-height:1.55;color:var(--dshsh-text2)}
+.dshsh-stack{display:flex;flex-direction:column;gap:10px}
+.dshsh-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.dshsh-row-between{justify-content:space-between}
+.dshsh-grow{flex:1;min-width:0}
+.dshsh-label{font-size:12px;font-weight:650;color:var(--dshsh-text2)}
+.dshsh-hint{font-size:12px;line-height:1.65;color:var(--dshsh-text2)}
+.dshsh-error-text{color:var(--dshsh-err)}
+.dshsh-mono{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:11.5px}
+.dshsh-path{overflow-wrap:anywhere;word-break:break-word}
+.dshsh-icon{flex:none;display:block}
+.dshsh-input{width:100%;min-width:0;flex:1 1 220px;font:inherit;font-size:13px;padding:9px 11px;border-radius:10px;border:1px solid var(--dshsh-border);background:var(--dshsh-bg2);color:var(--dshsh-text1);outline:none;transition:border-color .16s ease,box-shadow .16s ease,background .16s ease}
+.dshsh-input::placeholder{color:var(--dshsh-text3)}
+.dshsh-input:focus{border-color:color-mix(in srgb,var(--dshsh-brand) 62%,var(--dshsh-border));box-shadow:0 0 0 3px color-mix(in srgb,var(--dshsh-brand) 14%,transparent);background:var(--dshsh-bg1)}
+.dshsh-btn{appearance:none;display:inline-flex;align-items:center;justify-content:center;gap:7px;padding:8px 14px;border-radius:10px;border:1px solid var(--dshsh-border-2);background:var(--dshsh-bg1);color:var(--dshsh-text1);font:inherit;font-size:12.5px;font-weight:600;line-height:1.2;cursor:pointer;text-decoration:none;white-space:nowrap;transition:transform .16s ease,background .16s ease,border-color .16s ease,box-shadow .16s ease,opacity .16s ease}
+.dshsh-btn:hover:not(:disabled):not(.is-disabled){transform:translateY(-1px);background:color-mix(in srgb,var(--dshsh-bg1) 78%,var(--dshsh-brand));border-color:color-mix(in srgb,var(--dshsh-brand) 38%,var(--dshsh-border-2));box-shadow:0 6px 18px rgb(0 0 0 / 8%)}
+.dshsh-btn:active:not(:disabled):not(.is-disabled){transform:translateY(0) scale(.985)}
+.dshsh-btn:disabled,.dshsh-btn.is-disabled{opacity:.5;cursor:not-allowed;pointer-events:none}
+.dshsh-btn-primary{border-color:transparent;color:#fff;background:var(--dshsh-brand);background:linear-gradient(135deg,var(--dshsh-brand),color-mix(in srgb,var(--dshsh-brand-2) 76%,var(--dshsh-brand)));box-shadow:0 8px 20px color-mix(in srgb,var(--dshsh-brand) 24%,transparent)}
+.dshsh-btn-primary:hover:not(:disabled):not(.is-disabled){background:var(--dshsh-brand);background:linear-gradient(135deg,color-mix(in srgb,var(--dshsh-brand) 88%,#fff),var(--dshsh-brand-2));border-color:transparent}
+.dshsh-btn-ghost{border-color:transparent;background:transparent;box-shadow:none}
+.dshsh-btn-ghost:hover:not(:disabled):not(.is-disabled){background:var(--dshsh-bg2);border-color:transparent}
+.dshsh-btn-sm{padding:6px 10px;border-radius:9px;font-size:11.5px}
+.dshsh-icon-btn{appearance:none;border:1px solid transparent;background:transparent;color:var(--dshsh-text2);width:32px;height:32px;border-radius:9px;display:grid;place-items:center;cursor:pointer;transition:background .16s ease,color .16s ease}
+.dshsh-icon-btn:hover{background:var(--dshsh-bg2);color:var(--dshsh-text1)}
+.dshsh-tag{display:inline-flex;align-items:center;padding:2px 8px;border-radius:999px;border:1px solid var(--dshsh-border);background:var(--dshsh-bg1);color:var(--dshsh-text2);font-size:10.5px;line-height:1.5;white-space:nowrap}
+.dshsh-tag-ok{border-color:color-mix(in srgb,var(--dshsh-ok) 34%,transparent);color:var(--dshsh-ok);background:color-mix(in srgb,var(--dshsh-ok) 9%,transparent)}
+.dshsh-tag-warn{border-color:color-mix(in srgb,var(--dshsh-warn) 35%,transparent);color:var(--dshsh-warn);background:color-mix(in srgb,var(--dshsh-warn) 9%,transparent)}
+.dshsh-dropzone{display:flex;flex-direction:column;align-items:center;gap:8px;padding:24px 14px;border:1.5px dashed var(--dshsh-border-2);border-radius:16px;text-align:center;background:var(--dshsh-bg2);background:linear-gradient(160deg,color-mix(in srgb,var(--dshsh-bg2) 88%,transparent),var(--dshsh-bg1));transition:border-color .18s ease,background .18s ease,transform .18s ease}
+.dshsh-dropzone.is-drag{border-color:var(--dshsh-brand);background:color-mix(in srgb,var(--dshsh-brand) 8%,var(--dshsh-bg1));transform:scale(.995)}
+.dshsh-drop-icon{width:52px;height:52px;border-radius:16px;display:grid;place-items:center;color:var(--dshsh-brand);background:color-mix(in srgb,var(--dshsh-brand) 12%,var(--dshsh-bg1));border:1px solid color-mix(in srgb,var(--dshsh-brand) 20%,transparent);box-shadow:inset 0 1px 0 rgb(255 255 255 / 10%)}
+.dshsh-drop-title{font-size:14px;font-weight:650}
+.dshsh-dropzone .dshsh-btn{margin-top:2px}
+.dshsh-upload-bar{width:min(280px,90%)}
+.dshsh-details{border:1px solid var(--dshsh-border);border-radius:12px;padding:10px 12px;background:color-mix(in srgb,var(--dshsh-bg2) 70%,transparent)}
+.dshsh-details summary{cursor:pointer;color:var(--dshsh-text2);font-size:12px;user-select:none}
+.dshsh-details .dshsh-row{margin-top:8px}
+.dshsh-empty-state{display:flex;flex-direction:column;align-items:center;gap:8px;padding:22px 14px;border:1px dashed var(--dshsh-border);border-radius:16px;text-align:center;color:var(--dshsh-text2);background:color-mix(in srgb,var(--dshsh-bg2) 55%,transparent)}
+.dshsh-empty-icon{width:40px;height:40px;border-radius:12px;display:grid;place-items:center;color:var(--dshsh-text3);background:var(--dshsh-bg1);border:1px solid var(--dshsh-border)}
+.dshsh-list{border:1px solid var(--dshsh-border);border-radius:14px;max-height:350px;overflow-y:auto;background:var(--dshsh-bg1);scrollbar-width:thin}
+.dshsh-item{display:flex;align-items:flex-start;gap:10px;padding:9px 12px;border-bottom:1px solid var(--dshsh-border);cursor:pointer;transition:background .14s ease}
+.dshsh-item:last-child{border-bottom:0}
+.dshsh-item:hover{background:var(--dshsh-bg2)}
+.dshsh-item.is-picked{background:color-mix(in srgb,var(--dshsh-brand) 8%,var(--dshsh-bg1))}
+.dshsh-item-main{flex:1;min-width:0}
+.dshsh-item-title{font-size:12.5px;line-height:1.5;color:var(--dshsh-text1);overflow-wrap:anywhere}
+.dshsh-item-meta{margin-top:2px;font-size:11px;color:var(--dshsh-text2)}
+.dshsh-check{appearance:none;width:18px;height:18px;margin:2px 0 0;flex:none;position:relative;border:1.5px solid var(--dshsh-border-2);border-radius:6px;background:var(--dshsh-bg1);cursor:pointer;transition:background .14s ease,border-color .14s ease}
+.dshsh-check:checked{background:var(--dshsh-brand);border-color:var(--dshsh-brand)}
+.dshsh-check:checked::after{content:"";position:absolute;left:5px;top:1px;width:5px;height:9px;border:solid #fff;border-width:0 2px 2px 0;transform:rotate(45deg)}
+.dshsh-grid-2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.dshsh-field{display:flex;align-items:flex-start;justify-content:space-between;gap:14px;padding:11px 0;border-top:1px solid var(--dshsh-border)}
+.dshsh-field:first-of-type{border-top:0;padding-top:0}
+.dshsh-field-copy{flex:1;min-width:0}
+.dshsh-field-title{font-size:12.5px;font-weight:650}
+.dshsh-field-hint{margin-top:2px;font-size:11.5px;line-height:1.55;color:var(--dshsh-text2)}
+.dshsh-switch{appearance:none;flex:none;width:40px;height:24px;margin:1px 0 0;border-radius:999px;border:1px solid var(--dshsh-border-2);background:var(--dshsh-bg2);position:relative;cursor:pointer;transition:background .18s ease,border-color .18s ease}
+.dshsh-switch::after{content:"";position:absolute;top:2px;left:2px;width:18px;height:18px;border-radius:50%;background:#fff;box-shadow:0 1px 3px rgb(0 0 0 / 28%);transition:transform .18s ease}
+.dshsh-switch:checked{background:var(--dshsh-brand);border-color:var(--dshsh-brand)}
+.dshsh-switch:checked::after{transform:translateX(16px)}
+.dshsh-switch:disabled{opacity:.5;cursor:not-allowed}
+.dshsh-choice-row{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.dshsh-callout{display:flex;gap:9px;align-items:flex-start;padding:11px 12px;border:1px solid var(--dshsh-border);border-radius:12px;background:var(--dshsh-bg2);font-size:12px;line-height:1.65;color:var(--dshsh-text2)}
+.dshsh-callout>.dshsh-icon{margin-top:2px}
+.dshsh-callout-error{border-color:color-mix(in srgb,var(--dshsh-err) 30%,transparent);background:color-mix(in srgb,var(--dshsh-err) 7%,var(--dshsh-bg1));color:var(--dshsh-err)}
+.dshsh-callout-success{border-color:color-mix(in srgb,var(--dshsh-ok) 32%,transparent);background:color-mix(in srgb,var(--dshsh-ok) 8%,var(--dshsh-bg1));color:var(--dshsh-ok)}
+.dshsh-callout-warn{border-color:color-mix(in srgb,var(--dshsh-warn) 34%,transparent);background:color-mix(in srgb,var(--dshsh-warn) 9%,var(--dshsh-bg1));color:var(--dshsh-warn)}
+.dshsh-callout-info{border-color:color-mix(in srgb,var(--dshsh-brand) 22%,transparent);background:color-mix(in srgb,var(--dshsh-brand) 6%,var(--dshsh-bg1));color:var(--dshsh-text2)}
+.dshsh-progress{display:flex;flex-direction:column;gap:9px;padding:12px;border:1px solid var(--dshsh-border);border-radius:14px;background:color-mix(in srgb,var(--dshsh-bg2) 75%,transparent)}
+.dshsh-progress-head{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.dshsh-progress-title{font-size:12.5px;font-weight:700}
+.dshsh-progress-pct{font-size:11.5px;font-weight:700;color:var(--dshsh-brand);font-variant-numeric:tabular-nums}
+.dshsh-stages{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.dshsh-stage{display:inline-flex;align-items:center;gap:5px;color:var(--dshsh-text3);font-size:11px}
+.dshsh-stage.is-active{color:var(--dshsh-text1);font-weight:650}
+.dshsh-stage.is-done{color:var(--dshsh-ok)}
+.dshsh-stage-dot{width:15px;height:15px;border-radius:50%;border:2px solid var(--dshsh-border-2);background:var(--dshsh-bg1);flex:none;position:relative}
+.dshsh-stage.is-active .dshsh-stage-dot{border-color:var(--dshsh-brand);animation:dshsh-pulse 1.5s ease-in-out infinite}
+.dshsh-stage.is-done .dshsh-stage-dot{border-color:var(--dshsh-ok);background:var(--dshsh-ok)}
+.dshsh-stage.is-done .dshsh-stage-dot::after{content:"";position:absolute;left:3px;top:1px;width:4px;height:7px;border:solid #fff;border-width:0 1.6px 1.6px 0;transform:rotate(45deg)}
+.dshsh-bar{height:8px;border-radius:999px;background:var(--dshsh-bg2);border:1px solid var(--dshsh-border);overflow:hidden;position:relative}
+.dshsh-bar-fill{height:100%;border-radius:inherit;position:relative;overflow:hidden;background:var(--dshsh-brand);background:linear-gradient(90deg,var(--dshsh-brand),color-mix(in srgb,var(--dshsh-brand-2) 76%,#fff));transition:width .28s ease}
+.dshsh-bar-fill::after{content:"";position:absolute;inset:0;background:linear-gradient(90deg,transparent,rgb(255 255 255 / 34%),transparent);animation:dshsh-shimmer 1.5s linear infinite}
+.dshsh-bar.is-indeterminate .dshsh-bar-fill{width:38%;animation:dshsh-slide 1.25s ease-in-out infinite}
+.dshsh-spinner{width:14px;height:14px;border-radius:50%;border:2px solid currentColor;border-right-color:transparent;display:inline-block;flex:none;animation:dshsh-spin .72s linear infinite}
+.dshsh-update-card{position:relative}
+.dshsh-update-card .dshsh-progress{margin-top:2px}
+.dshsh-guide-path{display:inline-flex;align-items:center;gap:8px;padding:8px 11px;border:1px solid color-mix(in srgb,var(--dshsh-brand) 24%,transparent);border-radius:11px;background:color-mix(in srgb,var(--dshsh-brand) 7%,var(--dshsh-bg1));color:var(--dshsh-text1);font-size:12.5px;font-weight:650}
+.dshsh-guide-steps{display:flex;flex-direction:column;gap:12px;margin-top:14px}
+.dshsh-guide-step{display:flex;align-items:flex-start;gap:11px}
+.dshsh-guide-num{width:26px;height:26px;border-radius:9px;display:grid;place-items:center;flex:none;background:var(--dshsh-bg2);border:1px solid var(--dshsh-border);color:var(--dshsh-text2);font-size:11.5px;font-weight:760}
+.dshsh-guide-step-title{display:flex;align-items:center;gap:7px;font-size:13px;font-weight:700}
+.dshsh-guide-step-text{margin-top:4px!important;font-size:12px;line-height:1.7;color:var(--dshsh-text2)}
+.dshsh-scrim{position:fixed;inset:0;z-index:1200;display:flex;align-items:center;justify-content:center;padding:20px;background:rgb(0 0 0 / 46%);animation:dshsh-fade .18s ease both}
+.dshsh-dialog{width:min(580px,100%);max-height:min(88vh,760px);overflow:auto;border:1px solid var(--dshsh-border);border-radius:20px;background:var(--dshsh-bg1);box-shadow:0 30px 90px rgb(0 0 0 / 35%);animation:dshsh-pop .26s cubic-bezier(.16,1,.3,1) both;outline:none}
+.dshsh-dialog-head{display:flex;align-items:flex-start;gap:12px;padding:20px 22px 12px}
+.dshsh-dialog-icon{width:38px;height:38px;border-radius:12px;display:grid;place-items:center;flex:none;color:var(--dshsh-brand);background:color-mix(in srgb,var(--dshsh-brand) 12%,var(--dshsh-bg1));border:1px solid color-mix(in srgb,var(--dshsh-brand) 20%,transparent)}
+.dshsh-dialog-title{font-size:17px;line-height:1.3;font-weight:740;letter-spacing:-.2px}
+.dshsh-dialog-sub{margin-top:3px;font-size:12px;line-height:1.55;color:var(--dshsh-text2)}
+.dshsh-dialog-close{margin-left:auto}
+.dshsh-dialog-body{padding:4px 22px 18px}
+.dshsh-dialog-foot{display:flex;align-items:center;justify-content:flex-end;gap:8px;flex-wrap:wrap;padding:14px 22px;border-top:1px solid var(--dshsh-border);background:color-mix(in srgb,var(--dshsh-bg2) 64%,transparent)}
+.dshsh-sidebar{display:flex;flex-direction:column;gap:6px;padding:6px 8px;min-width:104px}
+.dshsh-sidebar-head{display:flex;align-items:center;gap:6px;color:var(--dshsh-text2);font-size:10.5px}
+.dshsh-sidebar-name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dshsh-sidebar-pct{font-variant-numeric:tabular-nums;font-weight:700;color:var(--dshsh-text1)}
+.dshsh-sidebar-bar{height:4px;border-radius:999px;background:var(--dshsh-bg2);overflow:hidden}
+.dshsh-sidebar-fill{height:100%;border-radius:inherit;background:var(--dshsh-brand);transition:width .25s ease}
+.dshsh-sr{position:absolute!important;width:1px!important;height:1px!important;padding:0!important;margin:-1px!important;overflow:hidden!important;clip:rect(0,0,0,0)!important;white-space:nowrap!important;border:0!important}
+@keyframes dshsh-rise{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:translateY(0)}}
+@keyframes dshsh-pop{from{opacity:0;transform:translateY(10px) scale(.985)}to{opacity:1;transform:translateY(0) scale(1)}}
+@keyframes dshsh-fade{from{opacity:0}to{opacity:1}}
+@keyframes dshsh-slide{0%{transform:translateX(-110%)}55%{transform:translateX(90%)}100%{transform:translateX(270%)}}
+@keyframes dshsh-shimmer{0%{transform:translateX(-100%)}100%{transform:translateX(230%)}}
+@keyframes dshsh-spin{to{transform:rotate(360deg)}}
+@keyframes dshsh-pulse{0%,100%{box-shadow:0 0 0 0 color-mix(in srgb,var(--dshsh-brand) 26%,transparent)}50%{box-shadow:0 0 0 5px transparent}}
+@media (max-width:720px){
+.dshsh-root{gap:13px}
+.dshsh-hero{padding:18px;flex-direction:column;gap:14px;border-radius:18px}
+.dshsh-hero-actions{align-self:flex-start}
+.dshsh-title{font-size:21px}
+.dshsh-tabs{width:100%;align-self:stretch;border-radius:12px}
+.dshsh-tab{flex:1;padding:9px 9px}
+.dshsh-card{padding:14px;border-radius:16px}
+.dshsh-grid-2{grid-template-columns:1fr}
+.dshsh-field{flex-direction:column;gap:8px}
+.dshsh-switch{align-self:flex-start}
+.dshsh-dialog-head,.dshsh-dialog-body,.dshsh-dialog-foot{padding-left:16px;padding-right:16px}
+.dshsh-dialog-title{font-size:16px}
+}
+@media (prefers-reduced-motion:reduce){
+.dshsh-root *,.dshsh-root *::before,.dshsh-root *::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important;scroll-behavior:auto!important}
+.dshsh-bar.is-indeterminate .dshsh-bar-fill{animation:none;width:100%;opacity:.45}
+.dshsh-bar-fill::after{animation:none;opacity:.35}
+.dshsh-scrim{backdrop-filter:none}
+}
+`;
+
+    function Btn(props) {
+      const { kind = '', size = '', icon, busy = false, className = '', children, disabled, ...rest } = props;
+      return h('button', {
+        type: 'button',
+        ...rest,
+        className: cx('dshsh-btn', kind ? 'dshsh-btn-' + kind : '', size === 'sm' ? 'dshsh-btn-sm' : '', className),
+        disabled: disabled === true || busy,
+        'aria-busy': busy || undefined,
+      },
+      busy ? h('span', { className: 'dshsh-spinner', 'aria-hidden': 'true' }) : (icon ? h(Icon, { name: icon, size: 15 }) : null),
+      children);
+    }
+
+    function CardHead({ step, icon, title, hint }) {
+      return h('div', { className: 'dshsh-card-head' },
+        step !== undefined ? h('span', { className: 'dshsh-step' }, String(step)) : (icon ? h('span', { className: 'dshsh-head-icon' }, h(Icon, { name: icon, size: 18 })) : null),
+        h('div', { className: 'dshsh-grow' },
+          h('div', { className: 'dshsh-step-title' }, title),
+          hint ? h('div', { className: 'dshsh-step-sub' }, hint) : null));
+    }
+
+    function Callout({ tone = 'info', icon, children }) {
+      return h('div', { className: cx('dshsh-callout', 'dshsh-callout-' + tone) },
+        icon ? h(Icon, { name: icon, size: 16 }) : null,
+        h('div', { className: 'dshsh-grow' }, children));
+    }
+
+    function Dialog({ open, onClose, title, subtitle, icon, children, footer }) {
+      const dialogRef = useRef(null);
+      const closeRef = useRef(onClose);
+      closeRef.current = onClose;
+      useEffect(() => {
+        if (!open || typeof document === 'undefined') return undefined;
+        const previous = document.activeElement;
+        const timer = setTimeout(() => { try { dialogRef.current?.focus?.(); } catch { /* 忽略 */ } }, 0);
+        const onKey = (event) => {
+          if (event.key === 'Escape') {
+            event.preventDefault();
+            closeRef.current?.();
+          }
+        };
+        document.addEventListener('keydown', onKey);
+        return () => {
+          clearTimeout(timer);
+          document.removeEventListener('keydown', onKey);
+          try { previous?.focus?.(); } catch { /* 忽略 */ }
+        };
+      }, [open]);
+      if (!open) return null;
+      const close = () => closeRef.current?.();
+      const panel = h('div', { className: 'dshsh-scrim', onMouseDown: (event) => { if (event.target === event.currentTarget) close(); } },
+        h('div', {
+          className: 'dshsh-dialog',
+          ref: dialogRef,
+          tabIndex: -1,
+          role: 'dialog',
+          'aria-modal': 'true',
+          'aria-label': title,
+          onMouseDown: (event) => event.stopPropagation(),
+        },
+        h('div', { className: 'dshsh-dialog-head' },
+          icon ? h('span', { className: 'dshsh-dialog-icon' }, h(Icon, { name: icon, size: 20 })) : null,
+          h('div', { className: 'dshsh-grow' },
+            h('div', { className: 'dshsh-dialog-title' }, title),
+            subtitle ? h('div', { className: 'dshsh-dialog-sub' }, subtitle) : null),
+          h('button', { type: 'button', className: 'dshsh-icon-btn dshsh-dialog-close', onClick: close, 'aria-label': L('关闭', 'Close'), title: L('关闭', 'Close') }, h(Icon, { name: 'x', size: 18 }))),
+        h('div', { className: 'dshsh-dialog-body' }, children),
+        footer ? h('div', { className: 'dshsh-dialog-foot' }, footer) : null));
+      if (typeof document !== 'undefined' && ReactDOM?.createPortal) return ReactDOM.createPortal(panel, document.body);
+      return panel;
+    }
+
+    function GuideDialog({ open, firstRun, onClose, onOpen, primarySection }) {
+      const location = primarySection
+        ? L('设置 → 聊天记录迁移', 'Settings → Chat history migration')
+        : L('设置 → 插件 → 聊天记录迁移', 'Settings → Plugins → Chat history migration');
+      const steps = [
+        { n: '1', icon: 'settings', title: L('找到插件', 'Find the plugin'), text: L('打开 DSH 设置，在左侧找到「聊天记录迁移」。如果你的设置页把插件收在标签里，就从插件标签打开。', 'Open DSH Settings and find Chat history migration on the left. If your build groups plugins under a tab, open it from Plugins.') },
+        { n: '2', icon: 'upload', title: L('导入聊天记录', 'Import chats'), text: L('在「导入」里选择 DeepSeek 导出的 zip，勾选要导入的会话，再点导入。', 'In Import, choose the zip exported from DeepSeek, tick the chats, then press Import.') },
+        { n: '3', icon: 'history', title: L('看进度', 'Watch progress'), text: L('导入或导出开始后，侧栏底部会显示进度。完成后回到会话列表就能看到导入的会话。', 'When an import or export starts, progress appears at the bottom of the sidebar. Finished imports show up in the session list.') },
+      ];
+      const footer = firstRun
+        ? [
+            h(Btn, { key: 'later', kind: 'ghost', onClick: onClose }, L('先看看', 'Look around')),
+            primarySection && onOpen
+              ? h(Btn, { key: 'open', kind: 'primary', onClick: onOpen }, L('打开聊天记录迁移', 'Open chat history migration'))
+              : h(Btn, { key: 'ok', kind: 'primary', onClick: onClose }, L('知道了', 'Got it')),
+          ]
+        : [h(Btn, { key: 'ok', kind: 'primary', onClick: onClose }, L('知道了', 'Got it'))];
+      return h(Dialog, {
+        open,
+        onClose,
+        title: firstRun ? L('欢迎使用聊天记录迁移', 'Welcome to chat history migration') : TITLE,
+        subtitle: L('三步找到入口并完成第一次导入。', 'Three steps to find it and import your first archive.'),
+        icon: 'book',
+        footer,
+      },
+      h('div', { className: 'dshsh-guide-path' },
+        h(Icon, { name: 'settings', size: 15 }),
+        h('span', null, location)),
+      h('div', { className: 'dshsh-guide-steps' },
+        ...steps.map((step) => h('div', { key: step.n, className: 'dshsh-guide-step' },
+          h('span', { className: 'dshsh-guide-num' }, step.n),
+          h('div', { className: 'dshsh-grow' },
+            h('div', { className: 'dshsh-guide-step-title' }, h(Icon, { name: step.icon, size: 15 }), step.title),
+            h('p', { className: 'dshsh-guide-step-text' }, step.text))))),
+      h('div', { style: { marginTop: 14 } },
+        h(Callout, { tone: 'info', icon: 'refresh' },
+          L('插件更新在「设置」里。点更新后会出现进度条，安装完需要重启 DSH 才会加载新界面。', 'Plugin updates live in Settings. After you press Update, a progress bar appears. Restart DSH to load the new interface.'))));
+    }
+
+    function OnboardingGate(props) {
+      const { complete, openSection, explicit, primarySection = true } = props;
+      const [visible, setVisible] = useState(() => explicit === true || readGuideAck() !== GUIDE_VERSION);
+      const doneRef = useRef(false);
+      const finish = useCallback(() => {
+        if (doneRef.current) return;
+        doneRef.current = true;
+        try { complete?.(); } catch { /* 协调器已经卸载 */ }
+      }, [complete]);
+      useEffect(() => {
+        if (!visible) finish();
+      }, [visible, finish]);
+      if (!visible) return null;
+      const close = () => { writeGuideAck(); finish(); setVisible(false); };
+      const open = () => {
+        writeGuideAck();
+        finish();
+        setVisible(false);
+        if (primarySection) {
+          try { openSection?.('dsh-session-history'); } catch { /* 入口不在设置页时只关闭 */ }
+        }
+      };
+      return h(GuideDialog, { open: true, firstRun: true, onClose: close, onOpen: open, primarySection });
+    }
+
+    const UPDATE_STAGES = [
+      { id: 'checking', label: L('检查版本', 'Check') },
+      { id: 'downloading', label: L('下载', 'Download') },
+      { id: 'verifying', label: L('校验', 'Verify') },
+      { id: 'installing', label: L('安装', 'Install') },
+    ];
+    const UPDATE_TITLES = {
+      checking: L('正在检查新版本', 'Checking for the new version'),
+      downloading: L('正在下载安装包', 'Downloading the package'),
+      verifying: L('正在校验安装包', 'Verifying the package'),
+      installing: L('正在安装，请稍候', 'Installing, please wait'),
+    };
+
+    function UpdateProgress({ state }) {
+      const stage = state?.stage ?? 'checking';
+      const active = UPDATE_STAGES.findIndex((item) => item.id === stage);
+      const determinate = stage === 'downloading' && Number.isFinite(state?.percent);
+      const pct = determinate ? Math.max(0, Math.min(100, Math.round(state.percent))) : null;
+      const title = UPDATE_TITLES[stage] ?? L('正在更新', 'Updating');
+      const detail = stage === 'downloading' && state?.total
+        ? fmtSize(state.loaded ?? 0) + ' / ' + fmtSize(state.total)
+        : '';
+      return h('div', { className: 'dshsh-progress', 'aria-live': 'polite' },
+        h('div', { className: 'dshsh-progress-head' },
+          h('span', { className: 'dshsh-progress-title' }, title),
+          h('span', { className: 'dshsh-progress-pct' }, determinate ? pct + '%' : detail)),
+        h('div', { className: 'dshsh-stages' },
+          ...UPDATE_STAGES.map((item, index) => h('div', {
+            key: item.id,
+            className: cx('dshsh-stage', index < active ? 'is-done' : '', index === active ? 'is-active' : ''),
+          },
+          h('span', { className: 'dshsh-stage-dot' }),
+          h('span', null, item.label)))),
+        h('div', {
+          className: cx('dshsh-bar', determinate ? '' : 'is-indeterminate'),
+          role: 'progressbar',
+          'aria-label': title,
+          'aria-valuemin': 0,
+          'aria-valuemax': 100,
+          'aria-valuenow': determinate ? pct : undefined,
+          'aria-valuetext': title,
+        }, h('div', {
+          className: 'dshsh-bar-fill',
+          style: determinate ? { width: pct + '%' } : undefined,
+        })));
+    }
+
+    function UpdatePanel({ version }) {
+      const [updateState, setUpdateState] = useState(null);
+      const [view, setView] = useState(null);
+      const [busy, setBusy] = useState(false);
+      const [checking, setChecking] = useState(false);
+      const [checkMsg, setCheckMsg] = useState('');
+      const [checkError, setCheckError] = useState(false);
+      const [error, setError] = useState('');
+      const [confirmForce, setConfirmForce] = useState(false);
+      const [polling, setPolling] = useState(false);
+
+      useEffect(() => {
+        let alive = true;
+        getJson(API.updateStatus, { cache: 'no-store' }).then((d) => {
+          if (!alive) return;
+          const state = d.state;
+          if (!state) return;
+          if (state.running) {
+            setView(state);
+            setBusy(true);
+            setPolling(true);
+          } else if (state.stage === 'done' && state.result) {
+            setView(state);
+            setUpdateState((prev) => ({ ...(prev ?? {}), latest: state.target, restartRequired: true }));
+          }
+        }).catch(() => {});
+        return () => { alive = false; };
+      }, []);
+
+      useEffect(() => {
+        if (!polling) return undefined;
+        let alive = true;
+        let timer = null;
+        let failures = 0;
+        const tick = async () => {
+          try {
+            const d = await getJson(API.updateStatus, { cache: 'no-store' });
+            if (!alive) return;
+            failures = 0;
+            const state = d.state;
+            if (state) {
+              setView(state);
+              if (state.stage === 'done') {
+                setUpdateState((prev) => ({ ...(prev ?? {}), latest: state.target, restartRequired: true }));
+                setBusy(false);
+                setPolling(false);
+                return;
+              }
+              if (state.stage === 'error') {
+                setError(state.error || L('更新失败', 'Update failed'));
+                setBusy(false);
+                setPolling(false);
+                return;
+              }
+            }
+          } catch {
+            failures += 1;
+            if (failures >= 3) {
+              setPolling(false);
+              return;
+            }
+          }
+          if (alive) timer = setTimeout(tick, 400);
+        };
+        timer = setTimeout(tick, 350);
+        return () => { alive = false; if (timer) clearTimeout(timer); };
+      }, [polling]);
+
+      const check = async () => {
+        setChecking(true);
+        setCheckMsg('');
+        setCheckError(false);
+        setError('');
+        setView((prev) => (prev?.stage === 'error' ? null : prev));
+        try {
+          const d = await getJson(API.update);
+          setUpdateState((prev) => ({ ...(prev ?? {}), ...d }));
+          if (!d.ok) {
+            setCheckError(true);
+            setCheckMsg(d.error ?? L('检查失败', 'Check failed'));
+          } else {
+            setCheckMsg(d.newer
+              ? L('发现新版本 ' + d.latest, 'Found ' + d.latest)
+              : L('已经是最新版本', 'Up to date'));
+          }
+        } catch (e) {
+          setCheckError(true);
+          setCheckMsg(e.message);
+        } finally {
+          setChecking(false);
+        }
+      };
+
+      const runApply = async (force) => {
+        setBusy(true);
+        setError('');
+        setCheckMsg('');
+        setCheckError(false);
+        setConfirmForce(false);
+        setView({ running: true, stage: 'checking', target: updateState?.latest ?? '', loaded: 0, total: null, percent: null, error: '', result: null });
+        setPolling(true);
+        try {
+          let result = await postJsonRaw(API.updateApply, force ? { force: true } : {});
+          let d = result.data;
+          if (d.ok === false && d.linked && !force) {
+            setBusy(false);
+            setPolling(false);
+            setView(null);
+            setConfirmForce(true);
+            return;
+          }
+          if (d.busy === true) {
+            if (d.state) setView(d.state);
+            setError('');
+            setBusy(true);
+            setPolling(true);
+            return;
+          }
+          if (d.ok) {
+            setView({ running: false, stage: 'done', target: d.to, loaded: d.bytes ?? 0, total: d.bytes ?? 0, percent: 100, error: '', result: d });
+            setUpdateState((prev) => ({ ...(prev ?? {}), latest: d.to, restartRequired: true }));
+            setBusy(false);
+            setPolling(false);
+          } else {
+            setError((d.error ?? L('更新失败', 'Update failed')) + (d.output ? ' ' + String(d.output).slice(0, 160) : ''));
+            setView({ running: false, stage: 'error', target: updateState?.latest ?? '', loaded: 0, total: null, percent: null, error: d.error ?? '', result: null });
+            setBusy(false);
+            setPolling(false);
+          }
+        } catch (e) {
+          try {
+            const status = await getJson(API.updateStatus, { cache: 'no-store' });
+            const state = status.state;
+            if (state?.running) {
+              setView(state);
+              return;
+            }
+            if (state?.stage === 'done') {
+              setView(state);
+              setUpdateState((prev) => ({ ...(prev ?? {}), latest: state.target, restartRequired: true }));
+              setBusy(false);
+              setPolling(false);
+              return;
+            }
+            if (state?.stage === 'error') {
+              setError(state.error || e.message);
+              setView(state);
+              setBusy(false);
+              setPolling(false);
+              return;
+            }
+          } catch { /* 再退回请求错误 */ }
+          setError(e.message);
+          setBusy(false);
+          setPolling(false);
+        }
+      };
+
+      const restartRequired = updateState?.restartRequired === true || view?.stage === 'done';
+      const latest = updateState?.latest || view?.target || '';
+      const showUpdate = updateState?.newer === true && !restartRequired;
+      const progressVisible = busy || (view && (view.stage === 'checking' || view.stage === 'downloading' || view.stage === 'verifying' || view.stage === 'installing'));
+      const doneTo = view?.target || view?.result?.to || updateState?.latest || '';
+      const shownError = error || (view?.stage === 'error' ? view.error : '');
+
+      return h('div', { className: 'dshsh-stack' },
+        h('section', { className: 'dshsh-card dshsh-update-card' },
+          h('div', { className: 'dshsh-row dshsh-row-between' },
+            h(CardHead, { icon: 'refresh', title: L('插件更新', 'Plugin update'), hint: L('更新在后台下载并安装，装完后需要重启 DSH。', 'Updates download and install in the background; restart DSH when it finishes.') }),
+            latest ? h('span', { className: 'dshsh-tag' }, L('最新 ', 'Latest ') + 'v' + latest) : null),
+          h('div', { className: 'dshsh-hint' }, L('当前版本 ', 'Current version ') + 'v' + (version || '?')),
+          h('div', { className: 'dshsh-row' },
+            h(Btn, { size: 'sm', icon: 'refresh', busy: checking, disabled: busy, onClick: check }, checking ? L('检查中', 'Checking') : L('检查更新', 'Check')),
+            showUpdate
+              ? h(Btn, { size: 'sm', kind: 'primary', icon: 'download', busy: busy, disabled: checking, onClick: () => runApply(false) }, busy ? L('更新中', 'Updating') : L('更新到新版', 'Update'))
+              : null),
+          checkMsg ? h('div', { className: cx('dshsh-hint', checkError ? 'dshsh-error-text' : '') }, checkMsg) : null,
+          progressVisible ? h(UpdateProgress, { state: view ?? { stage: 'checking', target: latest } }) : null,
+          view?.stage === 'done'
+            ? h(Callout, { tone: 'success', icon: 'check' },
+              L('已更新到 v' + doneTo + '，重启 DSH 后生效。', 'Updated to v' + doneTo + '. Restart DSH to apply.'))
+            : null,
+          shownError
+            ? h(Callout, { tone: 'error', icon: 'alert' }, shownError)
+            : null),
+        confirmForce
+          ? h(Dialog, {
+              open: true,
+              onClose: () => setConfirmForce(false),
+              title: L('覆盖本地开发链接？', 'Replace the local development link?'),
+              subtitle: L('当前是本地开发链接，更新会覆盖成打包版本。', 'This is a local development link. Updating replaces it with the packaged build.'),
+              icon: 'alert',
+              footer: [
+                h(Btn, { key: 'cancel', kind: 'ghost', onClick: () => setConfirmForce(false) }, L('取消', 'Cancel')),
+                h(Btn, { key: 'continue', kind: 'primary', onClick: () => runApply(true) }, L('继续更新', 'Continue')),
+              ],
+            },
+            h('div', { className: 'dshsh-hint' }, L('确认后会重新下载并安装当前发布版。安装完需要重启 DSH。', 'After you confirm, the current release is downloaded and installed. Restart DSH when it finishes.')))
+          : null);
     }
 
     function ProgressBar({ status }) {
       if (!status?.running) return null;
-      const pct = status.total > 0 ? (status.done / status.total) * 100 : 0;
-      return h('div', { style: { display: 'flex', flexDirection: 'column', gap: 6 } },
-        h('div', { style: s.row },
-          h('span', { style: s.label }, `${status.done} / ${status.total}`),
-          status.skipped ? h('span', { style: s.label }, `跳过 ${status.skipped}`) : null,
-          status.failed ? h('span', { style: { ...s.label, color: C.err } }, `失败 ${status.failed}`) : null,
-        ),
-        h('div', { style: s.bar }, h('div', { style: s.fill(pct) })),
-        status.currentTitle ? h('div', { style: s.hint }, status.currentTitle) : null,
-      );
+      const pct = status.total > 0 ? Math.max(0, Math.min(100, Math.round((status.done / status.total) * 100))) : 0;
+      return h('div', { className: 'dshsh-progress', 'aria-live': 'polite' },
+        h('div', { className: 'dshsh-progress-head' },
+          h('span', { className: 'dshsh-progress-title' }, L('正在导入', 'Importing')),
+          h('span', { className: 'dshsh-progress-pct' }, status.total > 0 ? pct + '%' : L('处理中', 'Working'))),
+        h('div', { className: 'dshsh-row' },
+          h('span', { className: 'dshsh-label' }, status.done + ' / ' + status.total),
+          status.skipped ? h('span', { className: 'dshsh-label' }, L('跳过 ' + status.skipped, 'Skipped ' + status.skipped)) : null,
+          status.failed ? h('span', { className: 'dshsh-label dshsh-error-text' }, L('失败 ' + status.failed, 'Failed ' + status.failed)) : null),
+        h('div', { className: 'dshsh-bar', role: 'progressbar', 'aria-valuemin': 0, 'aria-valuemax': 100, 'aria-valuenow': status.total > 0 ? pct : undefined, 'aria-label': L('导入进度', 'Import progress') },
+          h('div', { className: 'dshsh-bar-fill', style: { width: pct + '%' } })),
+        status.currentTitle ? h('div', { className: 'dshsh-hint dshsh-path' }, status.currentTitle) : null);
     }
 
     // 导入段
@@ -170,7 +792,7 @@ window.__ModuleLoader__.load({
       const [busy, setBusy] = useState(false);
       const [error, setError] = useState('');
       const [result, setResult] = useState(null);
-      const [withImages, setWithImages] = useState(false);
+      const [withImages] = useState(false);
       const [presetId, setPresetId] = useState('');
       const [modes, setModes] = useState([]);
       const [workspaces, setWorkspaces] = useState([]);
@@ -186,7 +808,7 @@ window.__ModuleLoader__.load({
         getJson(API.workspaces).then((d) => {
           const list = d.workspaces ?? [];
           setWorkspaces(list);
-          setWorkspacePath((prev) => (prev !== '' && list.some(w => w.path === prev) ? prev : (list[0]?.path ?? '')));
+          setWorkspacePath((prev) => (prev !== '' && list.some((w) => w.path === prev) ? prev : (list[0]?.path ?? '')));
         }).catch(() => {});
       }, []);
 
@@ -199,7 +821,6 @@ window.__ModuleLoader__.load({
           setPicked(new Set());
           setPage(0);
           setModes(d.modes ?? []);
-          // 默认值随包类型：官方包极简，插件自己的包 ptc
           setPresetId(got[0]?.kind === 'exchange'
             ? (d.defaults?.exchange ?? '')
             : (d.defaults?.deepseek ?? ''));
@@ -234,7 +855,7 @@ window.__ModuleLoader__.load({
       const filtered = useMemo(() => {
         const q = query.trim().toLowerCase();
         if (q === '') return rows;
-        return rows.filter(r => (r.title ?? '').toLowerCase().includes(q));
+        return rows.filter((r) => (r.title ?? '').toLowerCase().includes(q));
       }, [rows, query]);
 
       const pageRows = filtered.slice(page * PAGE, page * PAGE + PAGE);
@@ -270,12 +891,12 @@ window.__ModuleLoader__.load({
         if (!/\.zip$/i.test(file.name)) { setError(L('请选择 zip 文件', 'Pick a .zip file')); return; }
         setError(''); setUploading(true); setResult(null);
         try {
-          const res = await fetch(apiUrl(`${API.upload}?name=${encodeURIComponent(file.name)}`), {
+          const res = await fetch(apiUrl(API.upload + '?name=' + encodeURIComponent(file.name)), {
             method: 'POST',
             headers: { 'content-type': 'application/zip' },
             body: file,
           });
-          const data = await res.json().catch(() => ({ ok: false, error: `上传失败（${res.status}）` }));
+          const data = await res.json().catch(() => ({ ok: false, error: '上传失败（' + res.status + '）' }));
           if (!data.ok) throw new Error(data.error ?? '上传失败');
           setZipPath(data.path);
           await loadCatalog(data.path);
@@ -283,167 +904,128 @@ window.__ModuleLoader__.load({
         finally { setUploading(false); }
       };
 
-      return h('div', { style: s.page },
-        h('div', {
-          style: {
-            ...s.card,
-            borderStyle: dragging ? 'solid' : 'dashed',
-            borderColor: dragging ? C.brand : C.border,
-            alignItems: 'center', textAlign: 'center', padding: '22px 14px', gap: 8,
+      return h('div', { className: 'dshsh-panel' },
+        h('section', { className: 'dshsh-card' },
+          h(CardHead, { step: 1, title: L('选择聊天记录包', 'Pick the chat archive'), hint: L('支持 DeepSeek 官方导出包和本插件导出的旧包。', 'DeepSeek exports and archives made by this plugin are supported.') }),
+          h('div', {
+            className: cx('dshsh-dropzone', dragging ? 'is-drag' : ''),
+            onDragOver: (e) => { e.preventDefault(); setDragging(true); },
+            onDragLeave: () => setDragging(false),
+            onDrop: (e) => {
+              e.preventDefault(); setDragging(false);
+              const file = e.dataTransfer?.files?.[0];
+              handleFile(file);
+            },
           },
-          onDragOver: (e) => { e.preventDefault(); setDragging(true); },
-          onDragLeave: () => setDragging(false),
-          onDrop: (e) => {
-            e.preventDefault(); setDragging(false);
-            const file = e.dataTransfer?.files?.[0];
-            handleFile(file);
-          },
-        },
-          h('div', { style: { fontSize: 14, color: C.label1 } },
-            uploading ? L('正在上传，别关页面', 'Uploading, keep this page open') : L('把聊天记录压缩包拖到这里', 'Drop the chat export here')),
-          h('div', { style: s.hint }, L('也可以点下面的按钮选文件。', 'Or pick a file below.')),
-          h('label', {
-            style: { ...s.btn('primary'), display: 'inline-block', padding: '8px 18px', opacity: uploading || busy ? 0.6 : 1 },
-          },
+          h('span', { className: 'dshsh-drop-icon' }, h(Icon, { name: 'upload', size: 26 })),
+          h('div', { className: 'dshsh-drop-title' }, uploading ? L('正在上传，别关页面', 'Uploading, keep this page open') : L('把聊天记录压缩包拖到这里', 'Drop the chat export here')),
+          h('div', { className: 'dshsh-hint' }, L('也可以点下面的按钮选文件。', 'Or pick a file below.')),
+          h('label', { className: cx('dshsh-btn dshsh-btn-primary', uploading || busy ? 'is-disabled' : '') },
             L('选择文件', 'Choose file'),
             h('input', {
-              type: 'file', accept: '.zip,application/zip', style: { display: 'none' },
+              type: 'file', accept: '.zip,application/zip', className: 'dshsh-sr',
               disabled: uploading || busy,
               onChange: (e) => handleFile(e.target.files?.[0]),
-            }),
-          ),
-          uploading ? h('div', { style: s.bar }, h('div', { style: s.fill(60) })) : null,
-        ),
-
-        rows.length === 0 && !uploading ? h('div', { style: s.card },
-          h('div', { style: s.hint }, L('选好压缩包后，这里会列出里面有哪些对话。', 'After you pick a file, its conversations appear here.')),
-        ) : null,
-
-        zips.length > 0 && rows.length === 0 ? h('div', { style: s.card },
-          h('div', { style: s.label }, L('本机找到的包', 'Found on this device')),
-          ...zips.slice(0, 4).map(z => h('button', {
-            key: z.path,
-            style: { ...s.btn(), fontSize: 12, padding: '6px 10px', marginTop: 6 },
-            disabled: busy,
-            onClick: () => { setZipPath(z.path); loadCatalog(z.path); },
-          }, `${z.name}（${fmtSize(z.size)}）`)),
-        ) : null,
-
-        h('details', { style: { ...s.card, padding: '10px 14px' } },
-          h('summary', { style: { fontSize: 12, color: C.label2, cursor: 'pointer' } }, L('文件已经在设备上，直接填路径', 'The file is already here, enter its path')),
-          h('div', { style: { ...s.row, marginTop: 8 } },
-            h('input', {
-              style: s.input, value: zipPath, placeholder: 'zip 文件的完整路径',
-              onChange: (e) => setZipPath(e.target.value),
-            }),
-            h('button', { style: s.btn(), disabled: busy || zipPath === '', onClick: () => { setZipPath(zipPath); loadCatalog(zipPath); } },
-              busy ? '读取中' : '读取'),
-          ),
-        ),
-
-        error ? h('div', { style: s.err }, error) : null,
-
-        rows.length > 0 ? h('div', { style: s.card },
-          h('div', { style: s.row },
-            h('input', {
-              style: s.input, value: query, placeholder: '按标题搜索',
-              onChange: (e) => { setQuery(e.target.value); setPage(0); },
-            }),
-            h('span', { style: s.label }, `共 ${filtered.length} 个`),
-          ),
-          h('div', { style: s.row },
-            h('button', { style: s.btn(), onClick: () => setPicked(new Set(filtered.map(r => r.originId))) }, L('全选', 'Select all')),
-            h('button', { style: s.btn(), onClick: () => setPicked(new Set()) }, '清空'),
-            h('button', { style: s.btn(), onClick: () => setPicked(new Set(rows.filter(r => r.updatedAtMs > Date.now() - 30 * 864e5).map(r => r.originId))) }, '最近三十天'),
-          ),
-          h('div', { style: s.list },
-            ...pageRows.map(r => {
+            })),
+          uploading ? h('div', { className: 'dshsh-bar is-indeterminate dshsh-upload-bar' }, h('div', { className: 'dshsh-bar-fill' })) : null),
+          zips.length > 0 && rows.length === 0 ? h('div', { className: 'dshsh-stack' },
+            h('div', { className: 'dshsh-label' }, L('本机找到的包', 'Found on this device')),
+            ...zips.slice(0, 4).map((z) => h(Btn, {
+              key: z.path, size: 'sm', icon: 'package', disabled: busy,
+              onClick: () => { setZipPath(z.path); loadCatalog(z.path); },
+            }, z.name + '（' + fmtSize(z.size) + '）'))) : null,
+          h('details', { className: 'dshsh-details' },
+            h('summary', null, L('文件已经在设备上，直接填路径', 'The file is already here, enter its path')),
+            h('div', { className: 'dshsh-row' },
+              h('input', {
+                className: 'dshsh-input', value: zipPath, placeholder: L('zip 文件的完整路径', 'Full path to the zip file'),
+                onChange: (e) => setZipPath(e.target.value),
+              }),
+              h(Btn, { size: 'sm', disabled: busy || zipPath === '', onClick: () => { setZipPath(zipPath); loadCatalog(zipPath); } }, busy ? L('读取中', 'Reading') : L('读取', 'Read'))))),
+        rows.length === 0 && !uploading ? h('div', { className: 'dshsh-empty-state' },
+          h('span', { className: 'dshsh-empty-icon' }, h(Icon, { name: 'book', size: 21 })),
+          h('div', { className: 'dshsh-hint' }, L('选好压缩包后，这里会列出里面有哪些对话。第一次用？点右上角的「使用指南」。', 'After you pick a file, its conversations appear here. First time? Open the Guide button in the top right.'))) : null,
+        error ? h(Callout, { tone: 'error', icon: 'alert' }, error) : null,
+        rows.length > 0 ? h('section', { className: 'dshsh-card' },
+          h(CardHead, { step: 2, title: L('选择要导入的会话', 'Pick conversations'), hint: L('勾选后点下一步，导入时会保留原始时间、思考和工具记录。', 'Tick the chats you want. Original times, reasoning and tool records are kept.') }),
+          h('div', { className: 'dshsh-row' },
+            h('div', { className: 'dshsh-grow' },
+              h('input', { className: 'dshsh-input', value: query, placeholder: L('按标题搜索', 'Search by title'), onChange: (e) => { setQuery(e.target.value); setPage(0); } })),
+            h('span', { className: 'dshsh-label' }, L('共 ' + filtered.length + ' 个', filtered.length + ' chats'))),
+          h('div', { className: 'dshsh-row' },
+            h(Btn, { size: 'sm', onClick: () => setPicked(new Set(filtered.map((r) => r.originId))) }, L('全选', 'Select all')),
+            h(Btn, { size: 'sm', onClick: () => setPicked(new Set()) }, L('清空', 'Clear')),
+            h(Btn, { size: 'sm', onClick: () => setPicked(new Set(rows.filter((r) => r.updatedAtMs > Date.now() - 30 * 864e5).map((r) => r.originId))) }, L('最近三十天', 'Last 30 days'))),
+          h('div', { className: 'dshsh-list' },
+            ...pageRows.map((r) => {
               const on = picked.has(r.originId);
-              return h('label', { key: r.originId, style: s.item },
-                h('input', { type: 'checkbox', checked: on, onChange: () => toggle(r.originId), style: { marginTop: 3 } }),
-                h('div', { style: { flex: 1, minWidth: 0 } },
-                  h('div', { style: s.title }, r.title || `${L('未命名会话', 'Untitled session')} · ${String(r.originId).slice(-8)}`),
-                  h('div', { style: s.meta }, `${r.messageCount} 条消息${r.updatedAtMs ? ` · ${fmtTime(r.updatedAtMs)}` : ''}`),
-                ),
-                r.pinned ? h('span', { style: s.tag(C.warn) }, '置顶') : null,
-              );
-            }),
-          ),
-          pages > 1 ? h('div', { style: s.row },
-            h('button', { style: s.btn(), disabled: page === 0, onClick: () => setPage(p => Math.max(0, p - 1)) }, '上一页'),
-            h('span', { style: s.label }, `第 ${page + 1} / ${pages} 页`),
-            h('button', { style: s.btn(), disabled: page + 1 >= pages, onClick: () => setPage(p => Math.min(pages - 1, p + 1)) }, '下一页'),
-          ) : null,
-          h('div', { style: { display: 'flex', flexDirection: 'column', gap: 6 } },
-            h('span', { style: s.label }, L('导入到哪个工作区', 'Target workspace')),
-            workspaces.length > 0 ? h('div', { style: s.row },
-              h('select', {
-                style: { ...s.input, flex: '1 1 260px' },
+              return h('label', { key: r.originId, className: cx('dshsh-item', on ? 'is-picked' : '') },
+                h('input', { type: 'checkbox', className: 'dshsh-check', checked: on, onChange: () => toggle(r.originId) }),
+                h('div', { className: 'dshsh-item-main' },
+                  h('div', { className: 'dshsh-item-title' }, r.title || (L('未命名会话', 'Untitled session') + ' · ' + String(r.originId).slice(-8))),
+                  h('div', { className: 'dshsh-item-meta' }, L(r.messageCount + ' 条消息', r.messageCount + ' messages') + (r.updatedAtMs ? ' · ' + fmtTime(r.updatedAtMs) : ''))),
+                r.pinned ? h('span', { className: 'dshsh-tag dshsh-tag-warn' }, L('置顶', 'Pinned')) : null);
+            })),
+          pages > 1 ? h('div', { className: 'dshsh-row' },
+            h(Btn, { size: 'sm', icon: 'chevronLeft', disabled: page === 0, onClick: () => setPage((p) => Math.max(0, p - 1)) }, L('上一页', 'Prev')),
+            h('span', { className: 'dshsh-label' }, (page + 1) + ' / ' + pages),
+            h(Btn, { size: 'sm', disabled: page + 1 >= pages, onClick: () => setPage((p) => Math.min(pages - 1, p + 1)) }, L('下一页', 'Next'))) : null) : null,
+        rows.length > 0 ? h('section', { className: 'dshsh-card' },
+          h(CardHead, { step: 3, title: L('导入设置', 'Import settings'), hint: L('选好目标工作区和导入后的模式。', 'Choose where the chats go and which mode to use after import.') }),
+          h('div', { className: 'dshsh-grid-2' },
+            h('div', { className: 'dshsh-stack' },
+              h('span', { className: 'dshsh-label' }, L('导入到哪个工作区', 'Target workspace')),
+              workspaces.length > 0 ? h('select', {
+                className: 'dshsh-input',
                 value: workspacePath,
                 disabled: running,
                 onChange: (e) => { setWorkspacePath(e.target.value); writePref(e.target.value); },
-              }, ...workspaces.map(w => h('option', { key: w.id, value: w.path },
-                (w.title || w.path) + ' · ' + w.path + (w.sessionCount ? '（' + w.sessionCount + ' 个会话）' : ''),
-              ))),
-            ) : h('div', { style: s.hint }, L('读取工作区列表失败，导入会落在插件自己的目录里。', 'No workspace list; sessions stay in the plugin directory.')),
-            h('div', { style: s.row },
-              h('input', {
-                style: s.input,
-                value: customPath,
-                placeholder: L('或填一个已存在的绝对路径', 'Or an existing absolute path'),
-                onChange: (e) => setCustomPath(e.target.value),
-              }),
-              h('button', {
-                style: { ...s.btn(), fontSize: 12, padding: '5px 11px' },
-                disabled: running || !isAbsPath(customPath.trim()),
-                onClick: () => {
+              }, ...workspaces.map((w) => h('option', { key: w.id, value: w.path },
+                (w.title || w.path) + ' · ' + w.path + (w.sessionCount ? '（' + w.sessionCount + ' 个会话）' : '')))) : h('div', { className: 'dshsh-hint' }, L('读取工作区列表失败，导入会落在插件自己的目录里。', 'No workspace list; sessions stay in the plugin directory.')),
+              h('div', { className: 'dshsh-row' },
+                h('input', {
+                  className: 'dshsh-input', value: customPath,
+                  placeholder: L('或填一个已存在的绝对路径', 'Or an existing absolute path'),
+                  onChange: (e) => setCustomPath(e.target.value),
+                }),
+                h(Btn, { size: 'sm', disabled: running || !isAbsPath(customPath.trim()), onClick: () => {
                   const p = customPath.trim();
                   if (!isAbsPath(p)) return;
                   setWorkspacePath(p); writePref(p); setCustomPath('');
-                },
-              }, L('用这个路径', 'Use path')),
-            ),
-            h('div', { style: s.hint }, workspacePath
-              ? L('导入的会话会出现在这个工作区下面。', 'Imported sessions appear under this workspace.')
-              : L('还没选工作区，会话会留在插件自己的目录里。', 'No workspace chosen; sessions stay in the plugin directory.')),
-          ),
-          h('div', { style: { display: 'flex', flexDirection: 'column', gap: 6 } },
-            h('span', { style: s.label }, L('导入后用什么模式', 'Mode after import')),
-            h('div', { style: s.row },
-              ...(modes.length > 0 ? modes : [{ id: 'minimal', name: 'minimal' }]).map(m => h('button', {
-                key: m.id,
-                title: m.description || m.id,
-                style: { ...s.btn(presetId === m.id ? 'primary' : undefined), fontSize: 12, padding: '5px 11px' },
-                disabled: running,
-                onClick: () => setPresetId(m.id),
-              }, m.name || m.id)),
-            ),
-            h('div', { style: s.hint }, isPluginPack
-              ? L('旧版插件包默认 ptc。', 'Older plugin packages default to ptc.')
-              : L('官方格式默认极简。', 'Official packages default to minimal.')),
-          ),
-          h('div', { style: s.row },
-            h('button', {
-              style: { ...s.btn('primary'), opacity: picked.size === 0 || running ? 0.5 : 1 },
-              disabled: picked.size === 0 || running,
-              onClick: start,
-            }, running ? L('导入中', 'Importing') : `${L('导入', 'Import')} ${picked.size} ${L('个会话', 'conversations')}`),
-            running ? h('button', { style: s.btn(), onClick: () => postJson(API.cancel).catch(() => {}) }, '取消') : null,
-          ),
+                } }, L('用这个路径', 'Use path'))),
+              h('div', { className: 'dshsh-hint' }, workspacePath
+                ? L('导入的会话会出现在这个工作区下面。', 'Imported sessions appear under this workspace.')
+                : L('还没选工作区，会话会留在插件自己的目录里。', 'No workspace chosen; sessions stay in the plugin directory.'))),
+            h('div', { className: 'dshsh-stack' },
+              h('span', { className: 'dshsh-label' }, L('导入后用什么模式', 'Mode after import')),
+              h('div', { className: 'dshsh-choice-row' },
+                ...(modes.length > 0 ? modes : [{ id: 'minimal', name: 'minimal' }]).map((m) => h(Btn, {
+                  key: m.id, size: 'sm', kind: presetId === m.id ? 'primary' : '', title: m.description || m.id,
+                  disabled: running,
+                  onClick: () => setPresetId(m.id),
+                }, m.name || m.id))),
+              h('div', { className: 'dshsh-hint' }, isPluginPack
+                ? L('旧版插件包默认 ptc。', 'Older plugin packages default to ptc.')
+                : L('官方格式默认极简。', 'Official packages default to minimal.'))))) : null,
+        rows.length > 0 ? h('section', { className: 'dshsh-card' },
+          h('div', { className: 'dshsh-row' },
+            h(Btn, { kind: 'primary', icon: 'upload', busy: running, disabled: picked.size === 0, onClick: start },
+              running ? L('导入中', 'Importing') : L('导入 ' + picked.size + ' 个会话', 'Import ' + picked.size + ' chats')),
+            running ? h(Btn, { kind: 'ghost', onClick: () => postJson(API.cancel).catch(() => {}) }, L('取消', 'Cancel')) : null,
+            !running && picked.size === 0 ? h('span', { className: 'dshsh-hint' }, L('先勾选会话', 'Pick chats first')) : null),
           running ? h(ProgressBar, { status }) : null,
-          result ? h('div', { style: s.hint },
-            `完成 ${result.done} 个` + (result.skipped ? `，跳过 ${result.skipped} 个` : '') + (result.failed ? `，失败 ${result.failed} 个` : ''),
-            result.images ? `，导入图片 ${result.images} 张${result.savedBytes ? `（压缩省下 ${fmtSize(result.savedBytes)}）` : ''}` : '',
-            result.imageFailures ? `，图片失败 ${result.imageFailures} 张` : '',
-            result.warnings?.length ? h('div', { style: { ...s.hint, marginTop: 4 } },
-              ...result.warnings.slice(0, 3).map((w, i) => h('div', { key: i }, w)),
-            ) : null,
-            result.errors?.length ? h('div', { style: { ...s.err, marginTop: 6 } },
-              ...result.errors.slice(0, 5).map((e, i) => h('div', { key: i }, `${e.title}：${e.reason}`)),
-            ) : null,
-          ) : null,
-        ) : null,
-      );
+          result ? h('div', { className: 'dshsh-stack' },
+            h(Callout, { tone: result.failed ? 'warn' : 'success', icon: result.failed ? 'alert' : 'check' },
+              L('完成 ' + result.done + ' 个', 'Done: ' + result.done)
+              + (result.skipped ? L('，跳过 ' + result.skipped + ' 个', ', skipped ' + result.skipped) : '')
+              + (result.failed ? L('，失败 ' + result.failed + ' 个', ', failed ' + result.failed) : '')
+              + (result.images ? L('，导入图片 ' + result.images + ' 张', ', images ' + result.images) : '')
+              + (result.savedBytes ? L('（压缩省下 ' + fmtSize(result.savedBytes) + '）', ' (saved ' + fmtSize(result.savedBytes) + ')') : '')
+              + (result.imageFailures ? L('，图片失败 ' + result.imageFailures + ' 张', ', image failures ' + result.imageFailures) : '')),
+            result.warnings?.length ? h('div', { className: 'dshsh-hint' },
+              ...result.warnings.slice(0, 3).map((w, i) => h('div', { key: i }, w))) : null,
+            result.errors?.length ? h('div', { className: 'dshsh-hint dshsh-error-text' },
+              ...result.errors.slice(0, 5).map((e, i) => h('div', { key: i }, e.title + '：' + e.reason))) : null) : null) : null);
     }
 
     // 导出段
@@ -462,7 +1044,7 @@ window.__ModuleLoader__.load({
       const load = useCallback(async (importedOnly) => {
         setBusy(true); setError('');
         try {
-          const d = await getJson(`${API.sessions}${importedOnly ? '?onlyImported=1' : ''}`);
+          const d = await getJson(API.sessions + (importedOnly ? '?onlyImported=1' : ''));
           setRows(d.rows ?? []);
           setPicked(new Set());
           if (d.capabilities && typeof d.capabilities.reveal === 'string') setRevealCap(d.capabilities.reveal);
@@ -475,11 +1057,9 @@ window.__ModuleLoader__.load({
       const filtered = useMemo(() => {
         const q = query.trim().toLowerCase();
         if (q === '') return rows;
-        return rows.filter(r => (r.title ?? '').toLowerCase().includes(q));
+        return rows.filter((r) => (r.title ?? '').toLowerCase().includes(q));
       }, [rows, query]);
 
-
-      // 打开导出文件所在位置：系统分享拿不到容器文件，改成拉开文件管理器
       const doReveal = async (name) => {
         setRevealMsg('');
         try {
@@ -489,7 +1069,7 @@ window.__ModuleLoader__.load({
             if (d.via === 'desktop') {
               setRevealMsg(L('已打开文件所在文件夹。', 'Opened the containing folder.'));
             } else if (d.app) {
-              setRevealMsg(L(`已打开「${d.app}」，去「下载/DSHA/」里找这个文件。`, `Opened ${d.app}; look in Download/DSHA/.`));
+              setRevealMsg(L('已打开「' + d.app + '」，去「下载/DSHA/」里找这个文件。', 'Opened ' + d.app + '; look in Download/DSHA/.'));
             } else {
               setRevealMsg(L('已打开文件管理器，去「下载/DSHA/」里找这个文件。', 'Opened the file manager; look in Download/DSHA/.'));
             }
@@ -499,7 +1079,6 @@ window.__ModuleLoader__.load({
         } catch (e) { setRevealMsg(e.message); }
       };
 
-      // 复制路径：不依赖文件管理器，任何平台都能用
       const doCopy = async (path) => {
         try {
           if (navigator.clipboard && navigator.clipboard.writeText) {
@@ -527,66 +1106,57 @@ window.__ModuleLoader__.load({
         finally { setBusy(false); }
       };
 
-      return h('div', { style: s.page },
-        h('div', { style: s.card },
-          h('div', { style: s.row },
-            h('input', { style: s.input, value: query, placeholder: '按标题搜索', onChange: (e) => setQuery(e.target.value) }),
-            h('label', { style: { ...s.label, display: 'flex', gap: 6, alignItems: 'center' } },
-              h('input', { type: 'checkbox', checked: onlyImported, onChange: (e) => { setOnlyImported(e.target.checked); load(e.target.checked); } }),
-              '只看导入的'),
-          ),
-          h('div', { style: s.row },
-            h('button', { style: s.btn(), onClick: () => setPicked(new Set(filtered.map(r => r.id))) }, L('全选', 'Select all')),
-            h('button', { style: s.btn(), onClick: () => setPicked(new Set()) }, '清空'),
-            h('span', { style: s.label }, `共 ${filtered.length} 个，已选 ${picked.size}`),
-          ),
-          h('div', { style: s.hint }, L('导出的是标准 DeepSeek 数据包结构（manifest.json / user.json / chat_sessions），别的工具也能读，不只是本插件能导入。',
-            'The zip follows the standard DeepSeek data-package layout (manifest.json / user.json / chat_sessions), so other tools can read it too.')),
-          h('div', { style: s.hint }, L('注意：导入过的会话会按原始片段导出，提问、回复、思考、检索记录、内容提示、附件元数据和图片都在；DSH 里新聊的消息只保留文字、思考和图片；DSH 原生工具调用和命令结果不写进包。非图片附件官方原包本身也没有文件字节，只保留元数据。需要完整留档请保留 DeepSeek 官方原始导出包。',
-            'Note: imported sessions are exported from their original fragments, including prompts, replies, reasoning, search records, notices, attachment metadata and images. Messages written in DSH keep text, reasoning and images. Tool calls and command results made natively in DSH are not exported. The original DeepSeek export does not contain non-image file bytes either, only metadata. Keep the original DeepSeek export for full archiving.')),
-          h('div', { style: s.list },
-            ...filtered.slice(0, 300).map(r => h('label', { key: r.id, style: s.item },
+      return h('div', { className: 'dshsh-panel' },
+        h('section', { className: 'dshsh-card' },
+          h(CardHead, { icon: 'download', title: L('选择要导出的会话', 'Pick sessions to export'), hint: L('导出的是标准 DeepSeek 数据包结构，别的工具也能读。', 'The zip follows the standard DeepSeek data-package layout, so other tools can read it too.') }),
+          h('div', { className: 'dshsh-row' },
+            h('div', { className: 'dshsh-grow' },
+              h('input', { className: 'dshsh-input', value: query, placeholder: L('按标题搜索', 'Search by title'), onChange: (e) => setQuery(e.target.value) })),
+            h('label', { className: 'dshsh-row', style: { cursor: 'pointer', gap: 6 } },
               h('input', {
-                type: 'checkbox', checked: picked.has(r.id), style: { marginTop: 3 },
+                type: 'checkbox', className: 'dshsh-check',
+                checked: onlyImported,
+                onChange: (e) => { setOnlyImported(e.target.checked); load(e.target.checked); },
+              }),
+              h('span', { className: 'dshsh-label' }, L('只看导入的', 'Imported only')))),
+          h('div', { className: 'dshsh-row' },
+            h(Btn, { size: 'sm', onClick: () => setPicked(new Set(filtered.map((r) => r.id))) }, L('全选', 'Select all')),
+            h(Btn, { size: 'sm', onClick: () => setPicked(new Set()) }, L('清空', 'Clear')),
+            h('span', { className: 'dshsh-label' }, L('共 ' + filtered.length + ' 个，已选 ' + picked.size, filtered.length + ' chats, ' + picked.size + ' selected'))),
+          h('div', { className: 'dshsh-hint' }, L('注意：导入过的会话会按原始片段导出，提问、回复、思考、检索记录、内容提示、附件元数据和图片都在；DSH 里新聊的消息只保留文字、思考和图片；DSH 原生工具调用和命令结果不写进包。非图片附件官方原包本身也没有文件字节，只保留元数据。需要完整留档请保留 DeepSeek 官方原始导出包。', 'Note: imported sessions are exported from their original fragments, including prompts, replies, reasoning, search records, notices, attachment metadata and images. Messages written in DSH keep text, reasoning and images. Tool calls and command results made natively in DSH are not exported. The original DeepSeek export does not contain non-image file bytes either, only metadata. Keep the original DeepSeek export for full archiving.')),
+          h('div', { className: 'dshsh-list' },
+            ...filtered.slice(0, 300).map((r) => h('label', { key: r.id, className: cx('dshsh-item', picked.has(r.id) ? 'is-picked' : '') },
+              h('input', {
+                type: 'checkbox', className: 'dshsh-check', checked: picked.has(r.id),
                 onChange: () => setPicked((prev) => {
                   const next = new Set(prev);
                   if (next.has(r.id)) next.delete(r.id); else next.add(r.id);
                   return next;
                 }),
               }),
-              h('div', { style: { flex: 1, minWidth: 0 } },
-                h('div', { style: s.title }, r.blank
+              h('div', { className: 'dshsh-item-main' },
+                h('div', { className: 'dshsh-item-title' }, r.blank
                   ? L('新对话（还没发消息）', 'New chat (no messages yet)')
-                  : (r.title || `${L('未命名会话', 'Untitled session')} · ${String(r.id).slice(-8)}`)),
-                h('div', { style: s.meta }, fmtTime(r.updatedAt)),
-              ),
-              r.imported ? h('span', { style: s.tag(C.ok) }, '导入') : null,
-            )),
-          ),
-          h('div', { style: s.row },
-            h('button', {
-              style: { ...s.btn('primary'), opacity: picked.size === 0 || busy ? 0.5 : 1 },
-              disabled: picked.size === 0 || busy, onClick: run,
-            }, busy ? '导出中' : `导出已选 ${picked.size} 个`),
-
-            done?.name && revealCap !== 'none' ? h('button', { style: s.btn(), onClick: () => doReveal(done.name) }, L('打开所在文件夹', 'Open folder')) : null,
-            done?.path ? h('button', { style: s.btn(), onClick: () => doCopy(done.path) }, L('复制路径', 'Copy path')) : null,
-
-          ),
-          done ? h('div', { style: s.hint }, done.saved
-            ? L(`已导出 ${done.exported} 个，${fmtSize(done.bytes)}。文件在手机「下载/DSHA/」里：${done.name}`,
-              `Exported ${done.exported}, ${fmtSize(done.bytes)}. Saved to Downloads/DSHA: ${done.name}`)
-            : L(`已导出 ${done.exported} 个，${fmtSize(done.bytes)}${done.failed ? `，失败 ${done.failed} 个` : ''}。保存到下载目录没成功：${done.saveReason ?? '未知原因'}。文件在本机：${done.path}`,
-              `Exported ${done.exported}, ${fmtSize(done.bytes)}. Save failed: ${done.saveReason ?? 'unknown'}. File at: ${done.path}`)) : null,
-          done?.formatVersion ? h('div', { style: s.hint }, L(`包结构：deepseek_data v${done.formatVersion}（manifest / user / chat_sessions）`, `Package format: deepseek_data v${done.formatVersion} (manifest / user / chat_sessions)`)) : null,
+                  : (r.title || (L('未命名会话', 'Untitled session') + ' · ' + String(r.id).slice(-8)))),
+                h('div', { className: 'dshsh-item-meta' }, fmtTime(r.updatedAt))),
+              r.imported ? h('span', { className: 'dshsh-tag dshsh-tag-ok' }, L('导入', 'Imported')) : null))),
+          h('div', { className: 'dshsh-row' },
+            h(Btn, { kind: 'primary', icon: 'download', busy: busy, disabled: picked.size === 0, onClick: run },
+              busy ? L('导出中', 'Exporting') : L('导出已选 ' + picked.size + ' 个', 'Export ' + picked.size + ' selected')),
+            done?.name && revealCap !== 'none' ? h(Btn, { icon: 'folder', onClick: () => doReveal(done.name) }, L('打开所在文件夹', 'Open folder')) : null,
+            done?.path ? h(Btn, { icon: 'copy', onClick: () => doCopy(done.path) }, L('复制路径', 'Copy path')) : null),
+          done ? h(Callout, { tone: done.failed ? 'warn' : 'success', icon: done.failed ? 'alert' : 'check' },
+            done.saved
+              ? L('已导出 ' + done.exported + ' 个，' + fmtSize(done.bytes) + '。文件在手机「下载/DSHA/」里：' + done.name,
+                'Exported ' + done.exported + ', ' + fmtSize(done.bytes) + '. Saved to Downloads/DSHA: ' + done.name)
+              : L('已导出 ' + done.exported + ' 个，' + fmtSize(done.bytes) + (done.failed ? '，失败 ' + done.failed + ' 个' : '') + '。保存到下载目录没成功：' + (done.saveReason ?? '未知原因') + '。文件在本机：' + done.path,
+                'Exported ' + done.exported + ', ' + fmtSize(done.bytes) + (done.failed ? ', failed ' + done.failed : '') + '. Save failed: ' + (done.saveReason ?? 'unknown') + '. File at: ' + done.path)) : null,
+          done?.formatVersion ? h('div', { className: 'dshsh-hint' }, L('包结构：deepseek_data v' + done.formatVersion + '（manifest / user / chat_sessions）', 'Package format: deepseek_data v' + done.formatVersion + ' (manifest / user / chat_sessions)')) : null,
           done && (done.images > 0 || done.imagesSkipped > 0)
-            ? h('div', { style: s.hint }, L(`图片：带上了 ${done.images ?? 0} 张，${done.imagesSkipped ?? 0} 张因读不到字节而跳过。`,
-              `Images: ${done.images ?? 0} included, ${done.imagesSkipped ?? 0} skipped because bytes were unavailable.`))
-            : null,
-          revealMsg ? h('div', { style: s.hint }, revealMsg) : null,
-          error ? h('div', { style: s.err }, error) : null,
-        ),
-      );
+            ? h('div', { className: 'dshsh-hint' }, L('图片：带上了 ' + (done.images ?? 0) + ' 张，' + (done.imagesSkipped ?? 0) + ' 张因读不到字节而跳过。',
+              'Images: ' + (done.images ?? 0) + ' included, ' + (done.imagesSkipped ?? 0) + ' skipped because bytes were unavailable.')) : null,
+          revealMsg ? h('div', { className: 'dshsh-hint' }, revealMsg) : null,
+          error ? h(Callout, { tone: 'error', icon: 'alert' }, error) : null));
     }
 
     // 设置段：读写插件配置。改动写回 profile 补丁，插件会重启一次。
@@ -602,9 +1172,6 @@ window.__ModuleLoader__.load({
       const [version, setVersion] = useState('');
       const [resolvedTier, setResolvedTier] = useState('');
       const [tierBasis, setTierBasis] = useState('');
-      const [updateState, setUpdateState] = useState(null);
-      const [updateBusy, setUpdateBusy] = useState(false);
-      const [updateMsg, setUpdateMsg] = useState('');
       const [originalInfo, setOriginalInfo] = useState(null);
       const [compat, setCompat] = useState([]);
 
@@ -618,43 +1185,11 @@ window.__ModuleLoader__.load({
         finally { setCacheBusy(false); }
       }, []);
 
-      const checkUpdate = async () => {
-        setUpdateBusy(true); setUpdateMsg('');
-        try {
-          const d = await getJson(API.update);
-          setUpdateState(d);
-          if (!d.ok) setUpdateMsg(d.error ?? L('检查失败', 'Check failed'));
-          else setUpdateMsg(d.newer
-            ? L(`发现新版本 ${d.latest}`, `Found ${d.latest}`)
-            : L('已经是最新版本', 'Up to date'));
-        } catch (e) { setUpdateMsg(e.message); }
-        finally { setUpdateBusy(false); }
-      };
-
-      const applyUpdate = async () => {
-        setUpdateBusy(true); setUpdateMsg('');
-        try {
-          let { data: d } = await postJsonRaw(API.updateApply, {});
-          if (d.ok === false && d.linked) {
-            const sure = globalThis.confirm?.(L('当前是本地开发链接，更新会覆盖成打包版本，继续？', 'This is a local dev link. Updating replaces it with the packaged build. Continue?'));
-            if (sure === true) ({ data: d } = await postJsonRaw(API.updateApply, { force: true }));
-          }
-          if (d.ok) {
-            setUpdateMsg(L(`已更新到 ${d.to}，重启 DSH 后生效。`, `Updated to ${d.to}. Restart DSH to apply.`));
-            setUpdateState({ ...(updateState ?? {}), restartRequired: true });
-          } else {
-            const detail = d.output ? `（${String(d.output).slice(0, 160)}）` : '';
-            setUpdateMsg(`${d.error ?? L('更新失败', 'Update failed')}${detail}`);
-          }
-        } catch (e) { setUpdateMsg(e.message); }
-        finally { setUpdateBusy(false); }
-      };
-
       const clearOriginals = async () => {
         setCacheBusy(true); setCacheMsg('');
         try {
           const d = await postJson(API.originalsClear, {});
-          setCacheMsg(`${L('原图已清', 'Originals cleared')} ${d.files ?? 0} ${L('张，释放', 'images, freed')} ${fmtSize(d.bytes ?? 0)}`);
+          setCacheMsg(L('原图已清 ' + (d.files ?? 0) + ' 张，释放 ' + fmtSize(d.bytes ?? 0), 'Originals cleared: ' + (d.files ?? 0) + ' images, freed ' + fmtSize(d.bytes ?? 0)));
           await loadCache();
         } catch (e) { setCacheMsg(e.message); }
         finally { setCacheBusy(false); }
@@ -664,7 +1199,7 @@ window.__ModuleLoader__.load({
         setCacheBusy(true); setCacheMsg('');
         try {
           const d = await postJson(API.cacheClear, {});
-          setCacheMsg(`${L('已清理', 'Cleared')} ${d.files ?? 0} ${L('个文件，释放', 'files, freed')} ${fmtSize(d.bytes ?? 0)}`);
+          setCacheMsg(L('已清理 ' + (d.files ?? 0) + ' 个文件，释放 ' + fmtSize(d.bytes ?? 0), 'Cleared ' + (d.files ?? 0) + ' files, freed ' + fmtSize(d.bytes ?? 0)));
           await loadCache();
         } catch (e) { setCacheMsg(e.message); }
         finally { setCacheBusy(false); }
@@ -682,7 +1217,7 @@ window.__ModuleLoader__.load({
       }, [loadCache]);
 
       const set = (k, v) => setDraft((prev) => ({ ...prev, [k]: v }));
-      const dirty = config !== null && Object.keys(draft).some(k => draft[k] !== config[k]);
+      const dirty = config !== null && Object.keys(draft).some((k) => draft[k] !== config[k]);
       const resolvedTierLabel = ({ low: L('低', 'Low'), mid: L('标准', 'Mid'), high: L('高', 'High') })[resolvedTier] ?? resolvedTier;
 
       const save = async () => {
@@ -691,130 +1226,113 @@ window.__ModuleLoader__.load({
           const patch = {};
           for (const k of Object.keys(draft)) if (draft[k] !== config[k]) patch[k] = draft[k];
           await postJson(API.settingsSave, { patch });
-          setMsg('已保存，插件会重启一次使配置生效');
+          setMsg(L('已保存，插件会重启一次使配置生效', 'Saved. The plugin restarts once to apply it.'));
           setConfig(draft);
         } catch (e) { setError(e.message); }
         finally { setBusy(false); }
       };
 
-      const toggle = (k, label, hint) => h('div', { style: s.switchRow },
-        h('div', { style: { display: 'flex', flexDirection: 'column', gap: 2 } },
-          h('span', { style: { fontSize: 13, color: C.label1 } }, label),
-          hint ? h('span', { style: s.hint }, hint) : null,
-        ),
+      const toggle = (k, label, hint) => h('div', { className: 'dshsh-field' },
+        h('div', { className: 'dshsh-field-copy' },
+          h('div', { className: 'dshsh-field-title' }, label),
+          hint ? h('div', { className: 'dshsh-field-hint' }, hint) : null),
         h('input', {
-          type: 'checkbox',
+          type: 'checkbox', className: 'dshsh-switch',
           checked: Boolean(draft[k]),
           disabled: config === null,
           onChange: (e) => set(k, e.target.checked),
-        }),
-      );
+        }));
 
-      const choose = (k, label, options, hint) => h('div', { style: { display: 'flex', flexDirection: 'column', gap: 6, padding: '8px 0' } },
-        h('span', { style: { fontSize: 13, color: C.label1 } }, label),
-        hint ? h('span', { style: s.hint }, hint) : null,
-        h('div', { style: s.row },
-          ...options.map(([value, text]) => h('button', {
-            key: value,
-            style: {
-              ...s.btn(draft[k] === value ? 'primary' : undefined),
-              fontSize: 12, padding: '5px 11px',
-            },
-            disabled: config === null,
-            onClick: () => set(k, value),
-          }, text)),
-        ),
-      );
+      const choose = (k, label, options, hint) => h('div', { className: 'dshsh-field' },
+        h('div', { className: 'dshsh-field-copy' },
+          h('div', { className: 'dshsh-field-title' }, label),
+          hint ? h('div', { className: 'dshsh-field-hint' }, hint) : null,
+          h('div', { className: 'dshsh-choice-row' },
+            ...options.map(([value, text]) => h(Btn, {
+              key: value, size: 'sm', kind: draft[k] === value ? 'primary' : '',
+              disabled: config === null,
+              onClick: () => set(k, value),
+            }, text)))));
 
-      if (config === null) return h('div', { style: s.card }, h('div', { style: s.hint }, error || '正在读取配置'));
+      if (config === null) {
+        return h('div', { className: 'dshsh-card' },
+          h('div', { className: 'dshsh-hint' }, error || L('正在读取配置', 'Loading settings')));
+      }
 
-      return h('div', { style: s.page },
-        compat.length > 0 ? h('div', { style: { ...s.card, borderColor: C.err, color: C.err, fontSize: 13 } },
-          L('当前 DSH 版本和插件不完全兼容：', 'This DSH build is not fully compatible:'),
-          compat.join('；'),
-        ) : null,
-        h('div', { style: s.card },
-          toggle('provenance', '写入来源说明', '在每轮对话开头加一行说明，讲清这段记录的来历'),
-          toggle('images', '导入图片（实验性）', '按需开启。图片按长边 2048 与质量八成五适度压缩，失败的单张只留文件名'),
-          choose('timeStrategy', '时间处理', [['original', '保留原始时间'], ['import-time', '改写为导入时间']], '保留原始时间会还原真实顺序，老会话排在侧栏靠下'),
-          choose('toolSummary', '检索过程怎么显示', [['line', '一行摘要'], ['queries', '带检索词'], ['off', '不显示']], '联网检索的过程只影响展示，不影响导入内容'),
-          choose('tier', '性能档位', [['auto', '自动'], ['low', '低'], ['mid', '标准'], ['high', '高']],
+      return h('div', { className: 'dshsh-panel' },
+        compat.length > 0 ? h(Callout, { tone: 'error', icon: 'alert' },
+          L('当前 DSH 版本和插件不完全兼容：', 'This DSH build is not fully compatible: ') + compat.join('；')) : null,
+        h('section', { className: 'dshsh-card' },
+          h(CardHead, { icon: 'sliders', title: L('导入偏好', 'Import preferences'), hint: L('改完点保存，插件会重启一次。', 'Save when done; the plugin restarts once.') }),
+          toggle('provenance', L('写入来源说明', 'Write provenance note'), L('在每轮对话开头加一行说明，讲清这段记录的来历', 'Adds a note at the start of each turn explaining where the record came from')),
+          toggle('images', L('导入图片（实验性）', 'Import images (experimental)'), L('按需开启。图片按长边 2048 与质量八成五适度压缩，失败的单张只留文件名', 'Enable when needed. Images are compressed at a 2048px long edge and 85 quality; failed images keep only the file name')),
+          choose('timeStrategy', L('时间处理', 'Time handling'), [['original', L('保留原始时间', 'Keep original time')], ['import-time', L('改写为导入时间', 'Use import time')]], L('保留原始时间会还原真实顺序，老会话排在侧栏靠下', 'Original times restore the real order; older sessions sort lower in the sidebar')),
+          choose('toolSummary', L('检索过程怎么显示', 'Search record display'), [['line', L('一行摘要', 'One-line summary')], ['queries', L('带检索词', 'With query terms')], ['off', L('不显示', 'Hide')]], L('联网检索的过程只影响展示，不影响导入内容', 'Search records only affect display, not the imported content')),
+          choose('tier', L('性能档位', 'Performance tier'), [['auto', L('自动', 'Auto')], ['low', L('低', 'Low')], ['mid', L('标准', 'Mid')], ['high', L('高', 'High')]],
             tierBasis
-              ? L(`自动按设备判定，当前 ${resolvedTierLabel}（${tierBasis}）`, `Auto, now ${resolvedTierLabel} (${tierBasis})`)
-              : '自动会按设备核数与可用内存选档，并在导入时按实测速度下调'),
-          h('div', { style: { ...s.card, marginTop: 6, background: C.bg2 } },
-            h('div', { style: { fontSize: 13, color: C.label1 } }, L('插件更新', 'Plugin update')),
-            h('div', { style: s.hint },
-              `${L('当前版本', 'Current')} ${version || '?'}`
-              + (updateState?.latest ? `，${L('最新', 'latest')} ${updateState.latest}` : ''),
-            ),
-            h('div', { style: s.row },
-              h('button', {
-                style: { ...s.btn(), fontSize: 12, padding: '5px 11px' },
-                disabled: updateBusy,
-                onClick: checkUpdate,
-              }, updateBusy ? L('处理中', 'Working') : L('检查更新', 'Check')),
-              updateState?.newer && !updateState?.restartRequired
-                ? h('button', { style: { ...s.btn('primary'), fontSize: 12, padding: '5px 11px' }, disabled: updateBusy, onClick: applyUpdate },
-                  L('更新到新版', 'Update'))
-                : null,
-            ),
-            updateMsg ? h('div', { style: { ...s.hint, color: updateState?.restartRequired ? C.ok : C.label2 } }, updateMsg) : null,
-          ),
-
-          h('div', { style: { ...s.card, marginTop: 6, background: C.bg2 } },
-            h('div', { style: { fontSize: 13, color: C.label1 } }, L('附件缓存', 'Attachment cache')),
-            h('div', { style: s.hint },
-              L('看图时生成的临时文件。超过七天没用会自动清一次，也可以现在清。', 'Temporary files made while viewing images. Cleared automatically after seven days, or now.'),
-            ),
-            h('div', { style: s.row },
-              h('span', { style: s.label }, cacheBusy ? L('读取中', 'Reading') : `${L('看图缓存', 'View cache')} ${fmtSize(cacheInfo?.bytes ?? 0)}`),
-              h('button', {
-                style: { ...s.btn(), fontSize: 12, padding: '5px 11px' },
-                disabled: cacheBusy || (cacheInfo?.files ?? 0) === 0,
-                onClick: clearCache,
-              }, L('清理', 'Clear')),
-            ),
-            h('div', { style: s.row },
-              h('span', { style: s.label }, `${L('原图存档', 'Originals')} ${fmtSize(originalInfo?.bytes ?? 0)}（${originalInfo?.files ?? 0} ${L('张', 'images')}）`),
+              ? L('自动按设备判定，当前 ' + resolvedTierLabel + '（' + tierBasis + '）', 'Auto, now ' + resolvedTierLabel + ' (' + tierBasis + ')')
+              : L('自动会按设备核数与可用内存选档，并在导入时按实测速度下调', 'Auto picks a tier from CPU cores and free memory, then steps down if the measured speed is low'))),
+        h(UpdatePanel, { version }),
+        h('section', { className: 'dshsh-card dshsh-card-muted' },
+          h(CardHead, { icon: 'folder', title: L('附件缓存', 'Attachment cache'), hint: L('看图时生成的临时文件。超过七天没用会自动清一次，也可以现在清。', 'Temporary files made while viewing images. Cleared automatically after seven days, or now.') }),
+          h('div', { className: 'dshsh-row dshsh-row-between' },
+            h('span', { className: 'dshsh-label' }, cacheBusy ? L('读取中', 'Reading') : L('看图缓存 ', 'View cache ') + fmtSize(cacheInfo?.bytes ?? 0)),
+            h(Btn, { size: 'sm', disabled: cacheBusy || (cacheInfo?.files ?? 0) === 0, onClick: clearCache }, L('清理', 'Clear'))),
+          h('div', { className: 'dshsh-row dshsh-row-between' },
+            h('span', { className: 'dshsh-label' }, L('原图存档 ', 'Originals ') + fmtSize(originalInfo?.bytes ?? 0) + '（' + (originalInfo?.files ?? 0) + L(' 张）', ' images)')),
+            h('div', { className: 'dshsh-row' },
               h('a', {
-                href: apiUrl(API.originalsInfo), target: '_blank', rel: 'noreferrer',
-                style: { ...s.btn(), fontSize: 12, padding: '5px 11px', textDecoration: 'none' },
+                href: apiUrl(API.originals), target: '_blank', rel: 'noreferrer',
+                className: 'dshsh-btn dshsh-btn-sm', style: { textDecoration: 'none' },
               }, L('明细', 'Details')),
-              h('button', {
-                style: { ...s.btn(), fontSize: 12, padding: '5px 11px' },
-                disabled: cacheBusy || (originalInfo?.files ?? 0) === 0,
-                onClick: clearOriginals,
-              }, L('清理', 'Clear')),
-            ),
-            cacheMsg ? h('div', { style: { ...s.hint, color: C.ok } }, cacheMsg) : null,
-          ),
-          h('div', { style: s.row, marginTop: 4 },
-            h('button', {
-              style: { ...s.btn('primary'), opacity: !dirty || busy ? 0.5 : 1 },
-              disabled: !dirty || busy,
-              onClick: save,
-            }, busy ? '保存中' : '保存'),
-            dirty ? h('span', { style: s.hint }, '有未保存的改动') : null,
-          ),
-          msg ? h('div', { style: { ...s.hint, color: C.ok } }, msg) : null,
-          error ? h('div', { style: s.err }, error) : null,
-        ),
-      );
+              h(Btn, { size: 'sm', disabled: cacheBusy || (originalInfo?.files ?? 0) === 0, onClick: clearOriginals }, L('清理', 'Clear')))),
+          cacheMsg ? h('div', { className: 'dshsh-hint' }, cacheMsg) : null),
+        h('div', { className: 'dshsh-row' },
+          h(Btn, { kind: 'primary', busy: busy, disabled: !dirty, onClick: save }, busy ? L('保存中', 'Saving') : L('保存', 'Save')),
+          dirty ? h('span', { className: 'dshsh-hint' }, L('有未保存的改动', 'Unsaved changes')) : null),
+        msg ? h(Callout, { tone: 'success', icon: 'check' }, msg) : null,
+        error ? h(Callout, { tone: 'error', icon: 'alert' }, error) : null);
     }
 
-    function Page() {
+    function Page(props) {
+      const primarySection = props?.primarySection !== false;
       const [tab, setTab] = useState('import');
-      return h('div', { style: s.page },
-        h('div', { style: { fontSize: 16, fontWeight: 600, color: C.label1 } }, TITLE),
-        h('div', { style: s.hint }, L('选压缩包，勾会话，点导入。', 'Pick the archive, tick conversations, press Import.')),
-        h('div', { style: s.tabs },
-          h('button', { style: s.tab(tab === 'import'), onClick: () => setTab('import') }, L('导入', 'Import')),
-          h('button', { style: s.tab(tab === 'export'), onClick: () => setTab('export') }, L('导出', 'Export')),
-          h('button', { style: s.tab(tab === 'settings'), onClick: () => setTab('settings') }, L('设置', 'Settings')),
-        ),
-        tab === 'import' ? h(ImportPanel) : tab === 'export' ? h(ExportPanel) : h(SettingsPanel),
-      );
+      const [guideOpen, setGuideOpen] = useState(false);
+      const [version, setVersion] = useState('');
+
+      useEffect(() => {
+        getJson(API.settings).then((d) => {
+          if (typeof d.version === 'string') setVersion(d.version);
+        }).catch(() => {});
+      }, []);
+
+      const tabs = [
+        { id: 'import', icon: 'upload', label: L('导入', 'Import') },
+        { id: 'export', icon: 'download', label: L('导出', 'Export') },
+        { id: 'settings', icon: 'settings', label: L('设置', 'Settings') },
+      ];
+
+      return h('div', { className: 'dshsh-root' },
+        h('header', { className: 'dshsh-hero' },
+          h('div', { className: 'dshsh-hero-main' },
+            h('span', { className: 'dshsh-logo' }, h(Icon, { name: 'history', size: 24 })),
+            h('div', { className: 'dshsh-hero-copy' },
+              h('div', { className: 'dshsh-kicker' }, L('DSH 插件', 'DSH plugin')),
+              h('h2', { className: 'dshsh-title' }, TITLE),
+              h('p', { className: 'dshsh-subtitle' }, L('把 DeepSeek 导出包带进 DSH，也能把本机会话带出去。', 'Bring DeepSeek exports into DSH, and take local chats back out.')))),
+          h('div', { className: 'dshsh-hero-actions' },
+            version ? h('span', { className: 'dshsh-version' }, 'v' + version) : null,
+            h(Btn, { icon: 'book', onClick: () => setGuideOpen(true) }, L('使用指南', 'Guide')))),
+        h('div', { className: 'dshsh-tabs', role: 'tablist', 'aria-label': TITLE },
+          ...tabs.map((item) => h('button', {
+            key: item.id, type: 'button', role: 'tab',
+            'aria-selected': tab === item.id,
+            className: cx('dshsh-tab', tab === item.id ? 'is-active' : ''),
+            onClick: () => setTab(item.id),
+          }, h(Icon, { name: item.icon, size: 15 }), item.label))),
+        h('div', { key: tab },
+          tab === 'import' ? h(ImportPanel) : tab === 'export' ? h(ExportPanel) : h(SettingsPanel)),
+        guideOpen ? h(GuideDialog, { open: true, firstRun: false, primarySection, onClose: () => setGuideOpen(false) }) : null);
     }
 
     // 侧栏进度：任务跑起来时在底部动作位显示一条紧凑进度
@@ -834,17 +1352,18 @@ window.__ModuleLoader__.load({
       }, []);
 
       if (!status?.running) return null;
-      const pct = status.total > 0 ? Math.round((status.done / status.total) * 100) : 0;
+      const pct = status.total > 0 ? Math.max(0, Math.min(100, Math.round((status.done / status.total) * 100))) : 0;
+      const isExport = status.kind === 'export';
       return h('div', {
-        title: `${status.done} / ${status.total}${status.failed ? `，失败 ${status.failed}` : ''}`,
-        style: { display: 'flex', flexDirection: 'column', gap: 4, padding: '4px 8px', minWidth: 96 },
+        className: 'dshsh-sidebar',
+        title: status.done + ' / ' + status.total + (status.failed ? L('，失败 ' + status.failed, ', failed ' + status.failed) : ''),
       },
-        h('div', { style: { display: 'flex', justifyContent: 'space-between', fontSize: 10, color: C.label2 } },
-          h('span', null, status.kind === 'export' ? L('导出', 'Export') : L('导入', 'Import')),
-          h('span', null, `${pct}%`),
-        ),
-        h('div', { style: { ...s.bar, height: 4 } }, h('div', { style: s.fill(pct) })),
-      );
+      h('div', { className: 'dshsh-sidebar-head' },
+        h(Icon, { name: isExport ? 'download' : 'upload', size: 13 }),
+        h('span', { className: 'dshsh-sidebar-name' }, isExport ? L('导出', 'Export') : L('导入', 'Import')),
+        h('span', { className: 'dshsh-sidebar-pct' }, status.total > 0 ? pct + '%' : L('处理中', 'Working'))),
+      h('div', { className: 'dshsh-sidebar-bar' },
+        h('div', { className: 'dshsh-sidebar-fill', style: { width: pct + '%' } })));
     }
 
     return {
@@ -852,21 +1371,42 @@ window.__ModuleLoader__.load({
       apply(ctx) {
         ctx.effect(() => {
           const disposers = [];
+          let styleEl;
+          if (typeof document !== 'undefined' && document.head) {
+            const old = document.getElementById?.(STYLE_ID);
+            if (old?.remove) old.remove();
+            styleEl = document.createElement('style');
+            styleEl.id = STYLE_ID;
+            styleEl.textContent = CSS;
+            document.head.appendChild(styleEl);
+          }
           const slots = ctx.slots;
-          if (!slots?.inject || !slots?.register) return undefined;
+          if (!slots?.inject || !slots?.register) {
+            return () => { try { styleEl?.remove?.(); } catch { /* 忽略 */ } };
+          }
 
           // 设置页：主座位不存在就退到插件设置标签页。label 是导航条目上的文字，必须给。
           const registerPageIn = (slotName) => {
             try {
               const dispose = slots.inject(slotName, () => slots.register(
                 { name: slotName, id: 'dsh-session-history', order: 80, label: TITLE },
-                Page,
+                (props) => h(Page, { ...(props ?? {}), primarySection: slotName === 'settings.section' }),
               ));
               disposers.push(dispose);
               return true;
             } catch { return false; }
           };
-          if (!registerPageIn('settings.section')) registerPageIn('settings.plugins.tab');
+          const primarySection = registerPageIn('settings.section');
+          if (!primarySection) registerPageIn('settings.plugins.tab');
+
+          // 首次使用的引导，和设置页入口共同指向同一个指南
+          try {
+            const dispose = slots.inject('settings.onboarding', () => slots.register(
+              { name: 'settings.onboarding', id: 'dsh-session-history-guide', order: 20 },
+              (props) => h(OnboardingGate, { ...(props ?? {}), primarySection }),
+            ));
+            disposers.push(dispose);
+          } catch { /* 座位不存在就不显示首次引导，页面里的使用指南仍然可用 */ }
 
           // 侧栏底部动作位的紧凑进度，任务跑起来才显示
           try {
@@ -879,8 +1419,15 @@ window.__ModuleLoader__.load({
 
           return () => {
             for (const d of disposers) { try { d?.(); } catch { /* 已卸载 */ } }
+            try { styleEl?.remove?.(); } catch { /* 忽略 */ }
           };
         }, 'session-history ui');
+      },
+      __test: {
+        Page, ImportPanel, ExportPanel, SettingsPanel,
+        GuideDialog, UpdatePanel, OnboardingGate, UpdateProgress, ProgressBar, Dialog, Icon,
+        GUIDE_KEY, GUIDE_VERSION, STYLE_ID, CSS, UPDATE_STAGES,
+        readGuideAck, writeGuideAck,
       },
     };
   },
