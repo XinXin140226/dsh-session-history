@@ -3,6 +3,14 @@
 import { readFile } from 'node:fs/promises';
 import vm from 'node:vm';
 
+// 导入页会挂任务轮询定时器；测试里不阻塞退出
+const realSetInterval = globalThis.setInterval;
+globalThis.setInterval = (fn, ms) => {
+  const t = realSetInterval(fn, ms);
+  t.unref?.();
+  return t;
+};
+
 let hookStates = [];
 let hookIndex = 0;
 let pendingEffects = [];
@@ -63,6 +71,7 @@ globalThis.document = {
 globalThis.location = { origin: 'http://test.local' };
 
 const calls = [];
+const requestBodies = [];
 const responses = new Map();
 let deferredApply = null;
 let applyCalls = 0;
@@ -81,6 +90,9 @@ function defer() {
 globalThis.fetch = async (url, init) => {
   const key = String(url).split('?')[0];
   calls.push(key + ' ' + (init?.method ?? 'GET'));
+  if (typeof init?.body === 'string') {
+    try { requestBodies.push({ key, body: JSON.parse(init.body) }); } catch { /* 非 JSON 请求忽略 */ }
+  }
   if (key.endsWith('update.apply')) {
     applyCalls += 1;
     if (deferredApply) return deferredApply.promise;
@@ -260,7 +272,63 @@ assert(textOf(failTree4).includes('网络中断'), '更新失败后显示原因'
 assert(textOf(failTree4).includes('detail from installer'), '更新失败后显示安装输出片段');
 assert(Boolean(findButton(failTree4, '更新到新版')), '更新失败后保留手动重试按钮');
 
-// 7. 样式与依赖约束
+// 7. 导入页：图片与工具调用默认开启，可按次关闭，关闭图片必须显式发给后端
+responses.set('http://test.local/api/session-history.scan', { ok: true, zips: [{ path: '/tmp/demo.zip', name: 'deepseek_data-demo.zip', size: 220414875, mtime: Date.now() }] });
+responses.set('http://test.local/api/session-history.workspaces', { ok: true, workspaces: [{ id: 'ws-1', path: '/tmp/ws', title: '测试工作区', sessionCount: 0 }] });
+responses.set('http://test.local/api/session-history.settings', { ok: true, version: '0.5.5', config: { provenance: true, images: true, toolCalls: true, timeStrategy: 'original', toolSummary: 'line', tier: 'auto' }, caps: { imagesAvailable: true } });
+responses.set('http://test.local/api/session-history.catalog', { ok: true, rows: [{ originId: 'a1', title: 'ADB 帮助翻译解释', messageCount: 12, updatedAtMs: Date.now() - 3600e3, pinned: false }], imported: 0, modes: [{ id: 'minimal', name: '极简' }], defaults: { deepseek: 'minimal', exchange: 'ptc' } });
+responses.set('http://test.local/api/session-history.import', { ok: true, total: 1 });
+responses.set('http://test.local/api/session-history.status', { ok: true, status: { running: false } });
+
+const importTree1 = render(T.ImportPanel, {}, { reset: true, runEffects: true });
+await new Promise(r => setTimeout(r, 30));
+const importTree2 = render(T.ImportPanel, {});
+const zipButton = findButton(importTree2, 'deepseek_data-demo.zip');
+assert(Boolean(zipButton), '导入页列出本机压缩包');
+await zipButton.props.onClick();
+await new Promise(r => setTimeout(r, 30));
+const importTree3 = render(T.ImportPanel, {});
+assert(textOf(importTree3).includes('导入图片') && textOf(importTree3).includes('导入工具调用'), '导入设置显示图片和工具调用开关');
+
+const switchByLabel = (tree, label) => {
+  const field = walk(tree, (node) => (node.type === 'div' && String(node.props?.className ?? '').split(' ').includes('dshsh-field') && textOf(node).includes(label) ? node : null));
+  return field ? walk(field, (node) => (node.type === 'input' && node.props?.type === 'checkbox' ? node : null)) : null;
+};
+const imageSwitch = switchByLabel(importTree3, '导入图片');
+const toolSwitch = switchByLabel(importTree3, '导入工具调用');
+assert(imageSwitch?.props?.checked === true && toolSwitch?.props?.checked === true, '图片和工具调用默认开启');
+assert(imageSwitch?.props?.disabled === false && toolSwitch?.props?.disabled === false, '有附件存储时两个开关都可操作');
+imageSwitch.props.onChange({ target: { checked: false } });
+const importTree4 = render(T.ImportPanel, {});
+assert(switchByLabel(importTree4, '导入图片')?.props?.checked === false, '图片开关可以按次关闭');
+
+const row = walk(importTree4, (node) => (node.type === 'label' && String(node.props?.className ?? '').includes('dshsh-item') && textOf(node).includes('ADB 帮助翻译解释') ? node : null));
+assert(Boolean(row), '导入页列出待导入会话');
+const rowCheck = walk(row, (node) => (node.type === 'input' && node.props?.type === 'checkbox' ? node : null));
+rowCheck.props.onChange();
+const importTree5 = render(T.ImportPanel, {});
+const startButton = findButton(importTree5, '导入 1 个会话');
+assert(Boolean(startButton), '勾选后出现导入按钮');
+await startButton.props.onClick();
+const importBody = requestBodies.filter(x => x.key.endsWith('session-history.import')).at(-1)?.body;
+assert(importBody?.withImages === false && importBody?.withToolCalls === true, '导入请求显式带上图片关闭和工具调用开启');
+
+// 8. 设置页：图片导入不再是实验性功能，关闭工具调用后才显示摘要档位
+responses.set('http://test.local/api/session-history.originals', { ok: true, cache: { bytes: 0, files: 0 }, originals: { bytes: 0, files: 0 } });
+const settingsTree1 = render(T.SettingsPanel, {}, { reset: true, runEffects: true });
+await new Promise(r => setTimeout(r, 30));
+const settingsTree2 = render(T.SettingsPanel, {});
+const settingsText = textOf(settingsTree2);
+assert(settingsText.includes('导入图片') && settingsText.includes('导入工具调用'), '设置页显示图片和工具调用开关');
+assert(!settingsText.includes('实验性'), '图片导入不再标成实验性');
+assert(!settingsText.includes('关闭工具调用后的检索摘要'), '工具调用开启时不显示摘要档位');
+const settingsToolSwitch = switchByLabel(settingsTree2, '导入工具调用');
+assert(settingsToolSwitch?.props?.checked === true, '设置页工具调用默认开启');
+settingsToolSwitch.props.onChange({ target: { checked: false } });
+const settingsTree3 = render(T.SettingsPanel, {});
+assert(textOf(settingsTree3).includes('关闭工具调用后的检索摘要'), '关闭工具调用后显示摘要档位');
+
+// 9. 样式与依赖约束
 assert(T.CSS.includes('prefers-reduced-motion'), '样式包含 prefers-reduced-motion 降级');
 assert(code.includes("require('react-dom')"), '客户端只新增 react-dom 依赖');
 assert(!/https?:\/\//.test(code), '客户端没有外部 CDN 或远程资源引用');
