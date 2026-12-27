@@ -100,6 +100,24 @@ export async function apply(ctx, config) {
   let lastProgress;
   const progress = new TaskProgress((state) => { lastProgress = state; }, params.throttleMs);
 
+  // 更新进度放在内存里：下载完成后本来就要重启，不需要跨进程保留。
+  const updateState = {
+    running: false,
+    stage: 'idle',
+    target: '',
+    loaded: 0,
+    total: null,
+    percent: null,
+    error: '',
+    result: null,
+  };
+  let updatePromise = null;
+  const setUpdate = (patch) => { Object.assign(updateState, patch); };
+  const updateSnapshot = () => ({
+    ...updateState,
+    result: updateState.result === null ? null : { ...updateState.result },
+  });
+
   // DSH 版本兼容检查：把缺失的接口列出来，导入页和设置页能直接显示原因
   const compat = [];
   if (!persistence) compat.push('没有会话持久化服务（sessionPersistence），当前 DSH 版本可能不兼容');
@@ -437,6 +455,10 @@ export async function apply(ctx, config) {
     },
     workspaces: () => workspaceRows(),
     version: VERSION,
+    // 更新进度，界面轮询这个快照
+    updateStatus() {
+      return updateSnapshot();
+    },
     // 检查更新：唯一联网入口
     async updateCheck() {
       const info = await checkLatest();
@@ -454,25 +476,72 @@ export async function apply(ctx, config) {
         linked: install.linked,
       };
     },
-    // 下载并安装；链接安装需要 force 才覆盖
+    // 下载并安装；链接安装需要 force 才覆盖。同一时间只跑一份。
     async updateApply(options = {}) {
-      const install = await inspectInstall(process.env.DSH_PROFILE_DIR ?? join(dshHome, 'profiles', process.env.DSH_PROFILE ?? 'web'));
-      if (install.linked && options.force !== true) {
-        return {
-          ok: false,
-          linked: true,
-          error: '当前是本地开发链接，更新会覆盖成打包版本',
-          reason: '当前是本地开发链接，更新会覆盖成打包版本。确认覆盖请带上 force。',
-        };
+      if (updatePromise !== null) {
+        return { ok: false, busy: true, error: '更新正在进行', state: updateSnapshot() };
       }
-      const info = await checkLatest();
-      if (!info.ok) return { ok: false, error: info.error, errors: info.errors };
-      if (compareVersion(info.version, VERSION) <= 0) return { ok: false, error: '已经是最新版本', current: VERSION };
-      const got = await downloadAsset({ version: info.version, dataDir, expectedSha256: info.sha256 });
-      if (!got.ok) return { ok: false, error: got.error, errors: got.errors };
-      const installed = await installPackage({ tgzPath: got.path, profile: process.env.DSH_PROFILE ?? 'web' });
-      if (!installed.ok) return { ok: false, error: '安装命令执行失败', command: installed.command, output: installed.output };
-      return { ok: true, from: VERSION, to: info.version, bytes: got.bytes, sha256: got.sha256, verified: got.verified === true, command: installed.command, restartRequired: true };
+      updatePromise = (async () => {
+        setUpdate({ running: true, stage: 'checking', target: '', loaded: 0, total: null, percent: null, error: '', result: null });
+        try {
+          const install = await inspectInstall(process.env.DSH_PROFILE_DIR ?? join(dshHome, 'profiles', process.env.DSH_PROFILE ?? 'web'));
+          if (install.linked && options.force !== true) {
+            setUpdate({ running: false, stage: 'idle' });
+            return {
+              ok: false,
+              linked: true,
+              error: '当前是本地开发链接，更新会覆盖成打包版本',
+              reason: '当前是本地开发链接，更新会覆盖成打包版本。确认覆盖请带上 force。',
+            };
+          }
+          const info = await checkLatest();
+          if (!info.ok) {
+            setUpdate({ running: false, stage: 'error', error: info.error });
+            return { ok: false, error: info.error, errors: info.errors };
+          }
+          if (compareVersion(info.version, VERSION) <= 0) {
+            setUpdate({ running: false, stage: 'idle' });
+            return { ok: false, error: '已经是最新版本', current: VERSION };
+          }
+          setUpdate({ target: info.version, stage: 'downloading' });
+          const got = await downloadAsset({
+            version: info.version,
+            dataDir,
+            expectedSha256: info.sha256,
+            onProgress: (p) => setUpdate({ stage: 'downloading', loaded: p.loaded, total: p.total, percent: p.percent }),
+            onPhase: (phase) => { if (phase === 'verify') setUpdate({ stage: 'verifying' }); },
+          });
+          if (!got.ok) {
+            setUpdate({ running: false, stage: 'error', error: got.error });
+            return { ok: false, error: got.error, errors: got.errors };
+          }
+          setUpdate({ stage: 'installing', loaded: got.bytes, total: got.bytes, percent: 100 });
+          const installed = await installPackage({ tgzPath: got.path, profile: process.env.DSH_PROFILE ?? 'web' });
+          if (!installed.ok) {
+            setUpdate({ running: false, stage: 'error', error: '安装命令执行失败' });
+            return { ok: false, error: '安装命令执行失败', command: installed.command, output: installed.output };
+          }
+          const result = {
+            ok: true,
+            from: VERSION,
+            to: info.version,
+            bytes: got.bytes,
+            sha256: got.sha256,
+            verified: got.verified === true,
+            command: installed.command,
+            restartRequired: true,
+          };
+          setUpdate({ running: false, stage: 'done', error: '', result });
+          return result;
+        } catch (e) {
+          const error = String(e?.message ?? e);
+          setUpdate({ running: false, stage: 'error', error });
+          return { ok: false, error };
+        } finally {
+          updatePromise = null;
+        }
+      })();
+      return updatePromise;
     },
     config: {
       timeStrategy: config.timeStrategy,
