@@ -105,7 +105,7 @@ responses.set('http://test.local/api/session-history.workspaces', { ok: true, wo
 ] });
 responses.set('http://test.local/api/session-history.status', { ok: true, status: { running: false }, imported: 0 });
 responses.set('http://test.local/api/session-history.originals', { ok: true, cache: { bytes: 0, files: 0 }, originals: { bytes: 0, files: 0 } });
-responses.set('http://test.local/api/session-history.settings', { ok: true, version: '0.5.4', config: { provenance: true, images: false, timeStrategy: 'original', toolSummary: 'line', tier: 'auto' } });
+responses.set('http://test.local/api/session-history.settings', { ok: true, version: '0.5.5', config: { provenance: true, images: true, toolCalls: true, timeStrategy: 'original', toolSummary: 'line', tier: 'auto' }, caps: { imagesAvailable: true } });
 responses.set('http://test.local/api/session-history.sessions', { ok: true, rows: [
   { id: 'session-1', title: '导入的会话', updatedAt: Date.now(), imported: true },
   { id: 'session-2', title: '本机的会话', updatedAt: Date.now() - 7200e3, imported: false },
