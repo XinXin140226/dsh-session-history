@@ -9,12 +9,20 @@ import { readCatalog, runImport, exchangeToDeepSeek } from '../lib/plan/importer
 import { ensureFixtures } from './fixtures.mjs';
 import { Context } from '@deepseek-ai/cordis';
 import { apply as jsonlPlugin } from '@deepseek-ai/dsh-session-persistence-jsonl';
+import { Config, resolveImportOptions } from '../index.js';
 
 const TMP = '/tmp/test-core-fixes';
 rmSync(TMP, { recursive: true, force: true });
 mkdirSync(TMP, { recursive: true });
 const fails = [];
 const check = (name, cond, extra) => { if (!cond) fails.push(name + (extra === undefined ? '' : ' ' + extra)); };
+
+// 0) 导入开关：图片和工具调用默认开；旧的摘要关闭配置继续关闭工具调用
+check('配置默认图片导入开', Config({}).images === true);
+check('配置默认工具调用开', resolveImportOptions(Config({})).toolCalls === true);
+check('旧配置 toolSummary=off 保持关闭', resolveImportOptions(Config({ toolSummary: 'off' })).toolCalls === false);
+check('显式关闭图片保持关闭', resolveImportOptions(Config({ images: false })).images === false);
+check('显式关闭工具调用优先', resolveImportOptions(Config({ toolSummary: 'line', toolCalls: false })).toolCalls === false);
 
 // 1) IdMap：map.values() 必须是 sessionId；records() 要存在且保留完整记录
 const mapFile = TMP + '/idmap.ndjson';
