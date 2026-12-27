@@ -20,7 +20,11 @@ let rerender = null;
 
 const React = {
   createElement(type, props, ...children) {
-    return { type, props: props ?? {}, children: children.flat(Infinity).filter(c => c !== null && c !== undefined && c !== false) };
+    const flat = children.flat(Infinity).filter(c => c !== null && c !== undefined && c !== false);
+    const nextProps = { ...(props ?? {}) };
+    if (flat.length === 1) nextProps.children = flat[0];
+    else if (flat.length > 1) nextProps.children = flat;
+    return { type, props: nextProps, children: flat };
   },
   useState(initial) {
     const i = hookIndex++;
@@ -42,12 +46,38 @@ const React = {
   },
   useCallback(fn) { hookIndex++; return fn; },
   useMemo(fn) { hookIndex++; return fn(); },
+  useRef(initial) {
+    const i = hookIndex++;
+    if (!(i in hookStates)) hookStates[i] = { current: initial };
+    return hookStates[i];
+  },
 };
 
 // 固定语言，保证断言稳定
 try {
   Object.defineProperty(globalThis, 'navigator', { value: { language: 'zh-CN' }, configurable: true });
 } catch { globalThis.navigator = { language: 'zh-CN' }; }
+
+// ---- 最小 DOM 与本地存储 ----
+const styles = new Map();
+const store = new Map();
+const fakeDocument = {
+  head: { appendChild(el) { if (el?.id) styles.set(el.id, el); } },
+  body: { appendChild() {}, removeChild() {} },
+  activeElement: null,
+  createElement(tag) {
+    return { tagName: String(tag).toUpperCase(), style: {}, id: '', textContent: '', value: '', remove() {}, appendChild() {}, select() {}, focus() {} };
+  },
+  getElementById(id) { return styles.get(id) ?? null; },
+  addEventListener() {},
+  removeEventListener() {},
+};
+globalThis.document = fakeDocument;
+globalThis.localStorage = {
+  getItem(k) { return store.has(k) ? store.get(k) : null; },
+  setItem(k, v) { store.set(k, String(v)); },
+  removeItem(k) { store.delete(k); },
+};
 
 // ---- 站点源与假 fetch ----
 globalThis.location = { origin: 'http://test.local' };
@@ -74,7 +104,8 @@ responses.set('http://test.local/api/session-history.workspaces', { ok: true, wo
   { id: 'ws-1', path: '/root/Documents/deepseek-harness/default-workspace', title: 'default-workspace', sessionCount: 3 },
 ] });
 responses.set('http://test.local/api/session-history.status', { ok: true, status: { running: false }, imported: 0 });
-responses.set('http://test.local/api/session-history.settings', { ok: true, config: { provenance: true, images: false, timeStrategy: 'original', toolSummary: 'line', tier: 'auto' } });
+responses.set('http://test.local/api/session-history.originals', { ok: true, cache: { bytes: 0, files: 0 }, originals: { bytes: 0, files: 0 } });
+responses.set('http://test.local/api/session-history.settings', { ok: true, version: '0.5.4', config: { provenance: true, images: false, timeStrategy: 'original', toolSummary: 'line', tier: 'auto' } });
 responses.set('http://test.local/api/session-history.sessions', { ok: true, rows: [
   { id: 'session-1', title: '导入的会话', updatedAt: Date.now(), imported: true },
   { id: 'session-2', title: '本机的会话', updatedAt: Date.now() - 7200e3, imported: false },
@@ -85,8 +116,10 @@ let mod;
 globalThis.window = {
   __ModuleLoader__: { load: ({ id, factory }) => { mod = factory(requireStub); } },
 };
+const ReactDOM = { createPortal(node) { return node; } };
 function requireStub(name) {
   if (name === 'react') return React;
+  if (name === 'react-dom') return ReactDOM;
   throw new Error(`未提供的模块：${name}`);
 }
 
@@ -139,10 +172,17 @@ const page = registrations.find(r => r.component && r.name.startsWith('settings.
 const side = registrations.find(r => r.name === 'sidebar.footer.action');
 
 const pageHtml = await renderComponent(page.component, '设置页');
-for (const expect of ['导入', '导出', '设置', '选择文件', 'deepseek_data-demo.zip', '把聊天记录压缩包拖到这里']) {
+for (const expect of ['导入', '导出', '设置', '使用指南', 'DSH 插件']) {
   const hit = pageHtml.includes(expect);
   console.log(`  ${hit ? '有' : '缺'}：${expect}`);
   if (!hit) throw new Error(`设置页缺少文案：${expect}`);
+}
+
+const importHtml = await renderComponent(mod.__test.ImportPanel, '导入页');
+for (const expect of ['选择文件', 'deepseek_data-demo.zip', '把聊天记录压缩包拖到这里']) {
+  const hit = importHtml.includes(expect);
+  console.log(`  ${hit ? '有' : '缺'}：${expect}`);
+  if (!hit) throw new Error(`导入页缺少文案：${expect}`);
 }
 
 // 侧栏进度条：无任务时应为空
@@ -166,13 +206,7 @@ for (const expect of ['导入', '30%']) {
   if (!hit) throw new Error(`侧栏缺少：${expect}`);
 }
 
-// 直接让首页就是导出页，覆盖会话列表请求（之前 404 就出在这一步）
-hookStates = ['export']; hookIndex = 0; pendingEffects = [];
-renderTree(page.component());            // 渲染时才注册副作用
-for (const fn of pendingEffects) fn();   // 跑副作用，发出会话列表请求
-await new Promise(r => setTimeout(r, 60));
-hookIndex = 0;
-const exportHtml = renderTree(page.component());
+const exportHtml = await renderComponent(mod.__test.ExportPanel, '导出页');
 console.log('导出页渲染:', exportHtml.includes('只看导入的') ? '通过' : '异常');
 if (!exportHtml.includes('只看导入的')) throw new Error('导出页没有渲染出来');
 
