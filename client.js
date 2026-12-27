@@ -735,7 +735,7 @@ window.__ModuleLoader__.load({
             latest ? h('span', { className: 'dshsh-tag' }, L('最新 ', 'Latest ') + 'v' + latest) : null),
           h('div', { className: 'dshsh-hint' }, L('当前版本 ', 'Current version ') + 'v' + (version || '?')),
           h('div', { className: 'dshsh-row' },
-            h(Btn, { size: 'sm', icon: 'refresh', busy: checking, disabled: busy, onClick: check }, checking ? L('检查中', 'Checking') : L('检查更新', 'Check')),
+            h(Btn, { size: 'sm', icon: 'refresh', busy: checking, disabled: busy || restartRequired, onClick: check }, checking ? L('检查中', 'Checking') : L('检查更新', 'Check')),
             showUpdate
               ? h(Btn, { size: 'sm', kind: 'primary', icon: 'download', busy: busy, disabled: checking, onClick: () => runApply(false) }, busy ? L('更新中', 'Updating') : L('更新到新版', 'Update'))
               : null),
