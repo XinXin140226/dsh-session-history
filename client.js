@@ -110,6 +110,11 @@ window.__ModuleLoader__.load({
       return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()) + ' ' + p(d.getHours()) + ':' + p(d.getMinutes());
     }
 
+    function isAbsPath(p) {
+      if (typeof p !== 'string' || p === '') return false;
+      return p.startsWith('/') || /^[A-Za-z]:[\\/]/.test(p) || p.startsWith('\\\\');
+    }
+
     function cx() {
       return Array.prototype.slice.call(arguments).filter(Boolean).join(' ');
     }
@@ -293,6 +298,7 @@ window.__ModuleLoader__.load({
 .dshsh-check:checked{background:var(--dshsh-brand);border-color:var(--dshsh-brand)}
 .dshsh-check:checked::after{content:"";position:absolute;left:5px;top:1px;width:5px;height:9px;border:solid #fff;border-width:0 2px 2px 0;transform:rotate(45deg)}
 .dshsh-grid-2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.dshsh-import-options{margin-top:12px;padding-top:12px;border-top:1px solid var(--dshsh-border)}
 .dshsh-field{display:flex;align-items:flex-start;justify-content:space-between;gap:14px;padding:11px 0;border-top:1px solid var(--dshsh-border)}
 .dshsh-field:first-of-type{border-top:0;padding-top:0}
 .dshsh-field-copy{flex:1;min-width:0}
@@ -792,7 +798,9 @@ window.__ModuleLoader__.load({
       const [busy, setBusy] = useState(false);
       const [error, setError] = useState('');
       const [result, setResult] = useState(null);
-      const [withImages] = useState(false);
+      const [withImages, setWithImages] = useState(true);
+      const [withToolCalls, setWithToolCalls] = useState(true);
+      const [imagesAvailable, setImagesAvailable] = useState(true);
       const [presetId, setPresetId] = useState('');
       const [modes, setModes] = useState([]);
       const [workspaces, setWorkspaces] = useState([]);
@@ -809,6 +817,13 @@ window.__ModuleLoader__.load({
           const list = d.workspaces ?? [];
           setWorkspaces(list);
           setWorkspacePath((prev) => (prev !== '' && list.some((w) => w.path === prev) ? prev : (list[0]?.path ?? '')));
+        }).catch(() => {});
+        getJson(API.settings).then((d) => {
+          const c = d.config ?? {};
+          const canImages = d.caps?.imagesAvailable !== false;
+          setImagesAvailable(canImages);
+          setWithImages(canImages && c.images !== false);
+          setWithToolCalls(c.toolCalls !== false);
         }).catch(() => {});
       }, []);
 
@@ -843,6 +858,7 @@ window.__ModuleLoader__.load({
                 errors: d.status.errors ?? [], warnings: d.status.warnings ?? [],
                 images: d.status.images ?? 0, imageFailures: d.status.imageFailures ?? 0,
                 savedBytes: d.status.savedBytes ?? 0,
+                toolCalls: d.status.toolCalls ?? 0, toolFailures: d.status.toolFailures ?? 0,
               });
             }
           } catch { /* 忽略单次失败 */ }
@@ -873,7 +889,7 @@ window.__ModuleLoader__.load({
         setError(''); setResult(null);
         try {
           await postJson(API.import, {
-            zipPath, ids: [...picked], withImages,
+            zipPath, ids: [...picked], withImages, withToolCalls,
             ...(presetId ? { presetId } : {}),
             ...(workspacePath ? { workspacePath } : {}),
           });
@@ -903,6 +919,16 @@ window.__ModuleLoader__.load({
         } catch (e) { setError(e.message); }
         finally { setUploading(false); }
       };
+
+      const optionRow = (label, hint, checked, onChange, disabled) => h('div', { className: 'dshsh-field' },
+        h('div', { className: 'dshsh-field-copy' },
+          h('div', { className: 'dshsh-field-title' }, label),
+          h('div', { className: 'dshsh-field-hint' }, hint)),
+        h('input', {
+          type: 'checkbox', className: 'dshsh-switch', role: 'switch',
+          checked, disabled,
+          onChange: (e) => onChange(e.target.checked),
+        }));
 
       return h('div', { className: 'dshsh-panel' },
         h('section', { className: 'dshsh-card' },
@@ -1006,7 +1032,23 @@ window.__ModuleLoader__.load({
                 }, m.name || m.id))),
               h('div', { className: 'dshsh-hint' }, isPluginPack
                 ? L('旧版插件包默认 ptc。', 'Older plugin packages default to ptc.')
-                : L('官方格式默认极简。', 'Official packages default to minimal.'))))) : null,
+                : L('官方格式默认极简。', 'Official packages default to minimal.')))),
+          h('div', { className: 'dshsh-stack dshsh-import-options' },
+            h('span', { className: 'dshsh-label' }, L('附加内容', 'Extra content')),
+            optionRow(
+              L('导入图片', 'Import images'),
+              imagesAvailable
+                ? L('默认跟随设置。关闭后仅保留图片文件名；长边超过 2048 或文件大于 1.2 MB 时会压缩。', 'Uses your setting. Turn off to keep filenames only; images are compressed when the long edge exceeds 2048 or the file exceeds 1.2 MB.')
+                : L('当前 DSH 没有附件存储，图片只能保留文件名。', 'This DSH has no attachment storage, so images keep filenames only.'),
+              withImages,
+              setWithImages,
+              running || !imagesAvailable),
+            optionRow(
+              L('导入工具调用', 'Import tool calls'),
+              L('把检索、打开、查找、图片搜索显示成工具调用卡片；关闭后按设置里的摘要显示。', 'Show search, open, find and image search as tool-call cards. Turn off to use the summary mode from settings.'),
+              withToolCalls,
+              setWithToolCalls,
+              running))) : null,
         rows.length > 0 ? h('section', { className: 'dshsh-card' },
           h('div', { className: 'dshsh-row' },
             h(Btn, { kind: 'primary', icon: 'upload', busy: running, disabled: picked.size === 0, onClick: start },
@@ -1021,7 +1063,9 @@ window.__ModuleLoader__.load({
               + (result.failed ? L('，失败 ' + result.failed + ' 个', ', failed ' + result.failed) : '')
               + (result.images ? L('，导入图片 ' + result.images + ' 张', ', images ' + result.images) : '')
               + (result.savedBytes ? L('（压缩省下 ' + fmtSize(result.savedBytes) + '）', ' (saved ' + fmtSize(result.savedBytes) + ')') : '')
-              + (result.imageFailures ? L('，图片失败 ' + result.imageFailures + ' 张', ', image failures ' + result.imageFailures) : '')),
+              + (result.imageFailures ? L('，图片失败 ' + result.imageFailures + ' 张', ', image failures ' + result.imageFailures) : '')
+              + (result.toolCalls ? L('，导入工具调用 ' + result.toolCalls + ' 次', ', tool calls ' + result.toolCalls) : '')
+              + (result.toolFailures ? L('，工具失败或未完成 ' + result.toolFailures + ' 次', ', tool failures ' + result.toolFailures) : '')),
             result.warnings?.length ? h('div', { className: 'dshsh-hint' },
               ...result.warnings.slice(0, 3).map((w, i) => h('div', { key: i }, w))) : null,
             result.errors?.length ? h('div', { className: 'dshsh-hint dshsh-error-text' },
@@ -1265,9 +1309,10 @@ window.__ModuleLoader__.load({
         h('section', { className: 'dshsh-card' },
           h(CardHead, { icon: 'sliders', title: L('导入偏好', 'Import preferences'), hint: L('改完点保存，插件会重启一次。', 'Save when done; the plugin restarts once.') }),
           toggle('provenance', L('写入来源说明', 'Write provenance note'), L('在每轮对话开头加一行说明，讲清这段记录的来历', 'Adds a note at the start of each turn explaining where the record came from')),
-          toggle('images', L('导入图片（实验性）', 'Import images (experimental)'), L('按需开启。图片按长边 2048 与质量八成五适度压缩，失败的单张只留文件名', 'Enable when needed. Images are compressed at a 2048px long edge and 85 quality; failed images keep only the file name')),
+          toggle('images', L('导入图片', 'Import images'), L('长边超过 2048 或文件大于 1.2 MB 时重新编码；压完更大或失败的单张保留原图，读不出的只留文件名', 'Re-encodes images when the long edge exceeds 2048 or the file exceeds 1.2 MB. Keeps the original if compression makes it larger or fails, and keeps only the file name if the image cannot be read')),
+          toggle('toolCalls', L('导入工具调用', 'Import tool calls'), L('把检索、打开、查找、图片搜索显示成工具调用卡片；关闭后按下面的摘要模式显示', 'Show search, open, find and image search as tool-call cards. Turn off to use the summary mode below')),
           choose('timeStrategy', L('时间处理', 'Time handling'), [['original', L('保留原始时间', 'Keep original time')], ['import-time', L('改写为导入时间', 'Use import time')]], L('保留原始时间会还原真实顺序，老会话排在侧栏靠下', 'Original times restore the real order; older sessions sort lower in the sidebar')),
-          choose('toolSummary', L('检索过程怎么显示', 'Search record display'), [['line', L('一行摘要', 'One-line summary')], ['queries', L('带检索词', 'With query terms')], ['off', L('不显示', 'Hide')]], L('联网检索的过程只影响展示，不影响导入内容', 'Search records only affect display, not the imported content')),
+          draft.toolCalls === false ? choose('toolSummary', L('关闭工具调用后的检索摘要', 'Search summary when tool calls are off'), [['line', L('一行摘要', 'One-line summary')], ['queries', L('带检索词', 'With query terms')], ['off', L('不显示', 'Hide')]], L('只影响检索和打开过程的展示，不影响导入内容', 'Only affects how search and open steps are shown, not the imported content')) : null,
           choose('tier', L('性能档位', 'Performance tier'), [['auto', L('自动', 'Auto')], ['low', L('低', 'Low')], ['mid', L('标准', 'Mid')], ['high', L('高', 'High')]],
             tierBasis
               ? L('自动按设备判定，当前 ' + resolvedTierLabel + '（' + tierBasis + '）', 'Auto, now ' + resolvedTierLabel + ' (' + tierBasis + ')')
