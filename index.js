@@ -22,10 +22,12 @@ export const Config = Schema.object({
   timeStrategy: Schema.union(['original', 'import-time']).default('original'),
   // 导入时在会话开头写入来源说明
   provenance: Schema.boolean().default(true),
-  // 检索摘要档位：一行摘要、检索词列表、不显示
+  // 检索摘要档位：一行摘要、检索词列表、不显示。只在关闭工具调用导入时生效。
   toolSummary: Schema.union(['line', 'queries', 'off']).default('line'),
-  // 图片导入（实验性），默认关
-  images: Schema.boolean().default(false),
+  // 工具调用导入，未显式设置时默认开；旧配置的 toolSummary=off 会保持关闭
+  toolCalls: Schema.boolean(),
+  // 图片导入，默认开；明确保存为 false 的用户保持关闭
+  images: Schema.boolean().default(true),
   // 性能档位
   tier: Schema.union(['auto', 'low', 'mid', 'high']).default('auto'),
   // 插件数据目录，缺省落在 DSH 主目录下
@@ -37,6 +39,15 @@ export const Config = Schema.object({
 // 路由挂在 connection 服务上。声明依赖，Cordis 会等它就绪再激活插件，
 // 避免开机时抢先激活、路由注册不上又不再重试。
 export const inject = ['connection'];
+
+// 把配置解析成实际生效的导入开关。未设置 toolCalls 时，旧配置的 toolSummary=off 继续表示关闭；
+// images 未设置时默认开启，明确保存为 false 的保持关闭。
+export function resolveImportOptions(config = {}) {
+  return {
+    images: config.images !== false,
+    toolCalls: typeof config.toolCalls === 'boolean' ? config.toolCalls : config.toolSummary !== 'off',
+  };
+}
 
 // 导入会话默认记录的预设：官方包用官方 minimal，插件自己的包用官方 ptc。
 // 可选范围不写死，取宿主 agentPresets 的实时 roster（见 readModes）。
@@ -73,6 +84,9 @@ export async function apply(ctx, config) {
   const persistence = ctx.get?.('sessionPersistence');
   const sessionQuery = ctx.get?.('sessionQuery');
   const attachments = ctx.get?.('attachments');
+  const importOptions = resolveImportOptions(config);
+  const imagesEnabled = importOptions.images;
+  const toolCallsEnabled = importOptions.toolCalls;
 
   const dshHome = process.env.DSH_HOME ?? join(homedir(), '.dsh');
   const dataDir = config.dataDir ?? join(dshHome, 'plugin-data', 'dsh-session-history');
@@ -127,7 +141,9 @@ export async function apply(ctx, config) {
   const caps = {
     import: Boolean(persistence) && typeof persistence.create === 'function',
     export: Boolean(sessionQuery) || Boolean(persistence),
-    images: Boolean(attachments) && config.images,
+    imagesAvailable: Boolean(attachments),
+    images: Boolean(attachments) && imagesEnabled,
+    toolCalls: toolCallsEnabled,
     device: {
       platform: device.platform,
       isAndroid: device.isAndroid,
@@ -249,7 +265,8 @@ export async function apply(ctx, config) {
     toolSummary: config.toolSummary,
     provenance: config.provenance,
     attachments,
-    withImages: config.images && Boolean(attachments),
+    withImages: Boolean(attachments) && imagesEnabled,
+    withToolCalls: toolCallsEnabled,
     originals,
     async attachmentBytes({ ref, id } = {}) {
       try {
@@ -299,7 +316,10 @@ export async function apply(ctx, config) {
       if (!caps.import) throw new Error('当前环境不能导入：' + (compat.join('；') || '缺少会话服务'));
       if (progress.get().running) throw new Error('已有任务在跑');
       const runServices = { ...services };
-      if (options.withImages === true) runServices.withImages = true;
+      if (typeof options.withImages === 'boolean') {
+        runServices.withImages = options.withImages && Boolean(attachments);
+      }
+      if (typeof options.withToolCalls === 'boolean') runServices.withToolCalls = options.withToolCalls;
       // 两种包都允许临时改模式，区别只在默认值；取值已由路由按 roster 校验
       if (typeof options.presetId === 'string' && options.presetId !== '') {
         const chosen = options.presetId;
@@ -441,7 +461,8 @@ export async function apply(ctx, config) {
         timeStrategy: config.timeStrategy,
         provenance: config.provenance,
         toolSummary: config.toolSummary,
-        images: config.images,
+        toolCalls: toolCallsEnabled,
+        images: imagesEnabled,
         tier: config.tier,
         ...patch,
       };
@@ -545,8 +566,10 @@ export async function apply(ctx, config) {
     },
     config: {
       timeStrategy: config.timeStrategy,
+      provenance: config.provenance,
       toolSummary: config.toolSummary,
-      images: config.images,
+      toolCalls: toolCallsEnabled,
+      images: imagesEnabled,
       // 这里必须是配置原值（auto/低/中/高），不能是解析后的档位，否则界面会存回具体档位
       tier: config.tier,
       resolvedTier: tier,
