@@ -320,6 +320,7 @@ await new Promise(r => setTimeout(r, 30));
 const settingsTree2 = render(T.SettingsPanel, {});
 const settingsText = textOf(settingsTree2);
 assert(settingsText.includes('导入图片') && settingsText.includes('导入工具调用'), '设置页显示图片和工具调用开关');
+assert(settingsText.includes('接收测试版'), '设置页有测试版更新开关');
 assert(!settingsText.includes('实验性'), '图片导入不再标成实验性');
 assert(!settingsText.includes('关闭工具调用后的检索摘要'), '工具调用开启时不显示摘要档位');
 const settingsToolSwitch = switchByLabel(settingsTree2, '导入工具调用');
@@ -328,9 +329,38 @@ settingsToolSwitch.props.onChange({ target: { checked: false } });
 const settingsTree3 = render(T.SettingsPanel, {});
 assert(textOf(settingsTree3).includes('关闭工具调用后的检索摘要'), '关闭工具调用后显示摘要档位');
 
-// 9. 样式与依赖约束
+// 9. 超过原先截断的 300 条仍可访问，筛选在本地完成。
+const listUrl = 'http://test.local/api/session-history.sessions';
+responses.set(listUrl, { ok: true, rows: Array.from({ length: 301 }, (_, i) => ({
+  id: 'id-' + i, title: '会话编号' + (i + 1), imported: i === 300, updatedAt: 1700000000000,
+})) });
+render(T.ExportPanel, {}, { reset: true, runEffects: true });
+await new Promise(r => setTimeout(r, 20));
+let page = render(T.ExportPanel, {});
+assert(textOf(page).includes('1 / 6') && !textOf(page).includes('会话编号61'), '导出列表只渲染当前页');
+findButton(page, '选中本页').props.onClick();
+for (let i = 0; i < 5; i++) {
+  findButton(page, '下一页').props.onClick();
+  page = render(T.ExportPanel, {});
+}
+assert(textOf(page).includes('会话编号301') && textOf(page).includes('已选 60'), '能翻到第 301 条，保留跨页勾选');
+const importedOnly = walk(page, node => node.type === 'input' && node.props?.type === 'checkbox' ? node : null);
+importedOnly.props.onChange({ target: { checked: true } });
+page = render(T.ExportPanel, {});
+assert(textOf(page).includes('共 1 个，已选 0') && textOf(page).includes('会话编号301')
+  && calls.filter(k => k.startsWith(listUrl + ' ')).length === 1, '只看导入的无需重新读取 DSH 会话');
+const bar = render(T.ProgressBar, { status: { running: true, done: 2, skipped: 2, failed: 1, total: 10 } }, { reset: true });
+assert(textOf(bar).includes('50%'), '进度计入失败和跳过');
+assert(Boolean(walk(bar, (node) => String(node.props?.className ?? '').includes('dshsh-tank'))), '进度条带迁移进度舱');
+const updateTank = walk(half, (node) => String(node.props?.className ?? '').includes('dshsh-tank') ? node : null);
+assert(updateTank?.props?.['aria-label'] === '正在下载安装包', '更新进度舱写明当前阶段');
+
+// 10. 样式与依赖约束
 assert(T.CSS.includes('prefers-reduced-motion'), '样式包含 prefers-reduced-motion 降级');
+assert(T.CSS.includes('.dshsh-scrim{--dshsh-brand'), '弹层在 portal 里也有完整主题变量');
+assert(T.CSS.includes('background-color:#232324'), '弹层有不透明底色，不会透出背后的聊天内容');
+assert(T.CSS.includes('@keyframes dshsh-wave') && T.CSS.includes('.dshsh-tank'), '样式包含进度舱水波动效');
 assert(code.includes("require('react-dom')"), '客户端只新增 react-dom 依赖');
-assert(!/https?:\/\//.test(code), '客户端没有外部 CDN 或远程资源引用');
+assert(!/https?:\/\//.test(code.replaceAll('http://www.w3.org/2000/svg', '')), '客户端没有外部 CDN 或远程资源引用');
 
 console.log('\nCLIENT_UI_TEST_OK');
