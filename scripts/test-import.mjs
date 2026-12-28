@@ -1,6 +1,7 @@
 // M3 自测：导入执行器全链路。
 // 覆盖：清单读取、批量导入、幂等跳过、进度回调、锁互斥。
 // 只写 /tmp/test-import-root 与 /tmp/test-import-data，不碰真实存储。
+import assert from 'node:assert/strict';
 import { Context } from '@deepseek-ai/cordis';
 import { apply as jsonlPlugin } from '@deepseek-ai/dsh-session-persistence-jsonl';
 import { readCatalog, runImport } from '../lib/plan/importer.mjs';
@@ -43,6 +44,7 @@ const services = {
   presetIdFor: () => 'minimal',
   timeStrategy: 'original',
   includeToolLine: true,
+  resolveModelSource: () => ({ provider: 'test-provider', model: 'test-model' }),
 };
 
 // 锁互斥
@@ -79,23 +81,55 @@ console.log(`第二轮 ${Date.now() - t2}ms`, JSON.stringify(s2), `新增推送 
   const provOk = Boolean(prov) && prov.data.message.role === 'developer' && stepIdx >= 0;
   console.log(`来源说明：${prov ? '存在' : '缺失'}，role=${prov?.data?.message?.role}，落在已打开 step 内=${stepIdx >= 0}`, provOk ? 'PROVENANCE_OK' : 'PROVENANCE_FAIL');
   if (!provOk) throw new Error('来源说明校验失败');
+  const assistant = events.find(e => e.type === 'assistant/message');
+  const sourceOk = assistant?.data.message.source?.provider === 'test-provider'
+    && assistant?.data.message.source?.model === 'test-model';
+  console.log('助手消息模型来源:', assistant?.data.message.source, sourceOk ? 'SOURCE_OK' : 'SOURCE_FAIL');
+  if (!sourceOk) throw new Error('助手消息没有写入真实模型来源');
 }
 
 // 后端可见性
 const all = await persistence.list();
 console.log(`后端会话数 ${all.length}（期望 ${s1.imported}）`);
 console.log(`幂等表 ${idmap.size()} 条`);
+assert.ok(idmap.records().every(record => record.modelSource === 'test-provider/test-model'), '幂等记录保存模型来源');
 
-// 第三轮：取消。取 100 个未导入的，跑起来后立即取消
+// 小批映射读取异常时不能误判为已删，更不能创建第二份。
+let stats = 0;
+let lists = 0;
+const uncertain = await runImport({
+  zipPath: ZIP, selectedIds: [picked[0].originId],
+  services: { ...services, persistence: {
+    stat() { stats++; throw new Error('暂时不可读'); },
+    list() { lists++; return []; },
+  } },
+});
+assert.equal(stats, 1);
+assert.equal(lists, 0);
+assert.equal(uncertain.skipped, 1);
+assert.match(progress.get().warnings[0], /暂时不可读/);
+
+// 第三轮：保留已落盘的第一条后取消。批末通知失败也不能挡住释放锁。
+
 const cancelledIds = catalog
   .filter(c => !idmap.has(c.originId))
   .sort((a, b) => b.updatedAtMs - a.updatedAtMs)
   .slice(0, 100)
   .map(c => c.originId);
 const before = idmap.size();
-const task = runImport({ zipPath: ZIP, selectedIds: cancelledIds, services });
-setTimeout(() => progress.cancel(), 60);
-const s3 = await task;
+let drains = 0;
+const s3 = await runImport({ zipPath: ZIP, selectedIds: cancelledIds, services: {
+  ...services,
+  persistence: {
+    create: header => persistence.create(header),
+    drainFlushed() { drains++; throw new Error('通知失败'); },
+  },
+  attachWorkspace() { progress.cancel(); return { ok: true }; },
+} });
+assert.equal(s3.outcome, 'cancelled');
+assert.equal(s3.imported, 1);
+assert.equal(drains, 1);
+assert.match(progress.get().warnings[0], /通知失败/);
 const after = idmap.size();
 const cancelOk = s3.imported < cancelledIds.length && (after - before) === s3.imported;
 console.log(`取消测试：选中 ${cancelledIds.length}，完成 ${s3.imported}，跳过 ${s3.skipped}，表增 ${after - before}`, cancelOk ? 'CANCEL_OK' : 'CANCEL_FAIL');
