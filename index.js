@@ -1,7 +1,8 @@
 // dsh-session-history Host 半边。
 // 能力：清单读取、后台导入、单个与批量导出、任务状态、取消，以及界面路由。
+import { createHash } from 'node:crypto';
 import Schema from '@deepseek-ai/schemastery';
-import { mkdirSync } from 'node:fs';
+import { mkdirSync, readFileSync } from 'node:fs';
 import { mkdir, realpath, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { homedir } from 'node:os';
@@ -15,7 +16,8 @@ import { registerRoutes } from './lib/host/routes.mjs';
 import { dirUsage, clearDir, autoCleanIfDue, markClean } from './lib/store/cache.mjs';
 import { OriginalStore } from './lib/store/originals.mjs';
 import { checkLatest, downloadAsset, installPackage, inspectInstall, compareVersion } from './lib/host/update.mjs';
-import { readFileSync } from 'node:fs';
+import { sessionRows, sessionTitle } from './lib/host/sessions.mjs';
+import { resolveImportModelSource, hasLegacyImportedSessions, installLegacyModelAdapter } from './lib/host/model-source.mjs';
 
 export const Config = Schema.object({
   // 时间策略：保留原始时间，或统一改写为导入时间
@@ -30,6 +32,8 @@ export const Config = Schema.object({
   images: Schema.boolean().default(true),
   // 性能档位
   tier: Schema.union(['auto', 'low', 'mid', 'high']).default('auto'),
+  // 更新时是否包含测试版。默认关闭，稳定版用户不会自动收到 beta。
+  beta: Schema.boolean().default(false),
   // 插件数据目录，缺省落在 DSH 主目录下
   dataDir: Schema.string(),
   // 导出目录。必须是设备桥允许导出的位置：/root/.dsh 属凭据区，落不了手机
@@ -63,24 +67,7 @@ const VERSION = (() => {
   } catch { return '0.0.0'; }
 })();
 
-let sessionPersistenceRef;
-const titleCache = new Map();
-
-
-async function readEventsFor(sessionId) {
-  const persistence = sessionPersistenceRef;
-  if (!persistence?.open) throw new Error('当前环境没有会话持久化服务');
-  const reader = await persistence.open(sessionId, 'read');
-  try {
-    const { events } = await reader.read();
-    return events;
-  } finally {
-    await reader.close();
-  }
-}
-
 export async function apply(ctx, config) {
-  sessionPersistenceRef = ctx.get?.('sessionPersistence');
   const persistence = ctx.get?.('sessionPersistence');
   const sessionQuery = ctx.get?.('sessionQuery');
   const attachments = ctx.get?.('attachments');
@@ -88,7 +75,10 @@ export async function apply(ctx, config) {
   const imagesEnabled = importOptions.images;
   const toolCallsEnabled = importOptions.toolCalls;
 
-  const dshHome = process.env.DSH_HOME ?? join(homedir(), '.dsh');
+  const profile = ctx.get?.('profileContext');
+  const dshHome = profile?.home ?? process.env.DSH_HOME ?? join(homedir(), '.dsh');
+  const profileName = profile?.name ?? process.env.DSH_PROFILE ?? 'web';
+  const profileDir = profile?.dir ?? process.env.DSH_PROFILE_DIR ?? join(dshHome, 'profiles', profileName);
   const dataDir = config.dataDir ?? join(dshHome, 'plugin-data', 'dsh-session-history');
   const importCwd = join(dataDir, 'workspace');
   // 导出落在凭据区外，手机端才能经设备桥落盘与分享
@@ -103,7 +93,7 @@ export async function apply(ctx, config) {
   mkdirSync(exportsDir, { recursive: true });
 
   const device = await detectTier();
-  const tier = config.tier === 'auto' ? device.tier : config.tier;
+  const tier = !config.tier || config.tier === 'auto' ? device.tier : config.tier;
   const params = device.tier === tier ? device.params : tierParams(tier);
 
   const idmap = new IdMap(join(dataDir, 'idmap.ndjson'));
@@ -155,22 +145,6 @@ export async function apply(ctx, config) {
     },
     tier,
   };
-
-  // 幂等表反查：DSH 会话 id 是否来自导入
-  const importedIds = new Set();
-  for (const rec of idmap.records()) {
-    if (typeof rec.sessionId === 'string') importedIds.add(rec.sessionId);
-  }
-
-  // 会话 id 到导入时标题的映射，作为标题兜底来源
-  const importedTitles = new Map();
-  try {
-    for (const rec of idmap.records()) {
-      if (typeof rec.sessionId === 'string' && typeof rec.title === 'string' && rec.title !== '') {
-        importedTitles.set(rec.sessionId, rec.title);
-      }
-    }
-  } catch { /* 表坏了就不兜底 */ }
 
   // 导入模式不写死：读宿主 agentPresets 的 roster，并过滤加载失败的条目
   let modesCache = { at: 0, rows: [] };
@@ -243,16 +217,44 @@ export async function apply(ctx, config) {
   const canonicalCwd = async (dir) => {
     try { return await realpath(dir); } catch { return dir; }
   };
-  const attachWorkspaceSafe = async (sessionId, cwd) => {
-    try { await mkdir(cwd, { recursive: true }); } catch { /* 建不出来交给登记去报 */ }
-    return attachWorkspace(sessionId, cwd);
+  // 同一批的目标固定，避免每条都向工作区服务列目录、realpath 和 mkdir。
+  const batchWorkspace = (chosen) => {
+    let cwd;
+    return async () => {
+      if (cwd === undefined) {
+        const dir = chosen || defaultWorkspacePath();
+        try { await mkdir(dir, { recursive: true }); } catch { /* 登记时再报告 */ }
+        cwd = await canonicalCwd(dir);
+      }
+      return cwd;
+    };
   };
   // 开机先读一次，导入时默认值才有得选
   await readModes();
 
+  // 旧版导入会话的模型来源是 imported/deepseek-history。
+  // 只在确实还有旧会话时注册兼容路由，模型设置里不会把它列成可选模型。
+  try {
+    const startupSource = resolveImportModelSource(ctx);
+    const legacy = await hasLegacyImportedSessions({ idmap, persistence });
+    if (legacy || (idmap.size() > 0 && startupSource === undefined)) {
+      if (typeof ctx.inject === 'function') {
+        ctx.inject(['llm'], (child) => {
+          installLegacyModelAdapter({ ctx: child, llm: child.llm, logger: ctx.logger });
+        });
+      } else {
+        const llm = ctx.get?.('llm');
+        if (llm) installLegacyModelAdapter({ ctx, llm, logger: ctx.logger });
+      }
+    }
+  } catch (error) {
+    ctx.logger?.warn?.('session history: 旧版导入兼容检查失败：%s', String(error?.message ?? error));
+  }
+
   const services = {
     persistence,
     sessionQuery,
+    canObserve: Boolean(ctx.get?.('sessionData') && persistence?.stat),
     idmap,
     lock,
     progress,
@@ -267,38 +269,32 @@ export async function apply(ctx, config) {
     attachments,
     withImages: Boolean(attachments) && imagesEnabled,
     withToolCalls: toolCallsEnabled,
+    resolveModelSource: () => resolveImportModelSource(ctx),
     originals,
+    originalOf: id => originals.get(id),
     async attachmentBytes({ ref, id } = {}) {
-      try {
-        if (ref !== null && typeof ref === 'object' && typeof attachments?.fileHostPath === 'function') {
-          const hostPath = attachments.fileHostPath(ref);
-          if (typeof hostPath === 'string' && hostPath !== '') {
-            return { bytes: new Uint8Array(await readFile(hostPath)) };
-          }
-        }
-      } catch {
-        // 不是本机文件存储就继续按哈希找
+      // 完整引用由 DSH 读取和校验。校验失败时不能绕过宿主改读磁盘。
+      if (ref?.mediaType && typeof attachments?.readImage === 'function') {
+        const stored = await attachments.readImage(ref);
+        return { bytes: stored.data, width: stored.ref.width, height: stored.ref.height };
       }
-      const sha = String(id ?? '').replace(/^sha256:/, '');
-      if (/^[0-9a-f]{64}$/i.test(sha)) {
-        try {
-          const bytes = new Uint8Array(await readFile(join(attachmentsRoot, 'objects', sha.slice(0, 2), sha)));
-          return { bytes };
-        } catch {
-          return undefined;
-        }
-      }
-      return undefined;
+      // 旧日志可能只存了附件 ID。优先询问图片路径，旧宿主才按本地布局查找。
+      if (!/^[0-9a-f]{64}$/i.test(id)) return;
+      const path = typeof attachments?.imageHostPath === 'function'
+        ? await attachments.imageHostPath(ref)
+        : join(attachmentsRoot, 'objects', id.slice(0, 2), id);
+      if (!path) return;
+      const bytes = await readFile(path);
+      if (createHash('sha256').update(bytes).digest('hex') === id.toLowerCase()) return { bytes };
     },
-    // 没显式选工作区时落到注册表的第一个工作区；读不到才退回插件数据目录。
-    // 0.3.0 的工作区登记会校验会话头里的 cwd 与工作区规范路径一致：一律先过 realpath，
-    // 登记前目录必须已存在，先建出来再登记。
-    resolveCwd: async () => canonicalCwd(await defaultWorkspacePath()),
-    attachWorkspace: attachWorkspaceSafe,
   };
 
+  const exportBatch = (sessionIds, outPath) => runExport({
+    sessionIds, outPath, services: { ...services, concurrency: governor.params.concurrency, governor },
+  });
+
   // 每次启动检查一次，满七天就清附件缓存
-  const cleanResult = await autoCleanIfDue({ cacheDir, stampFile: cacheStamp, logger: ctx.logger });
+  await autoCleanIfDue({ cacheDir, stampFile: cacheStamp, logger: ctx.logger });
 
   ctx.logger?.info?.(
     'session history ready: import=%s export=%s tier=%s data=%s',
@@ -325,104 +321,23 @@ export async function apply(ctx, config) {
         const chosen = options.presetId;
         runServices.presetIdFor = () => chosen;
       }
-      // 工作区选了就整批落到那里（路径已由路由校验并 realpath 归一）
-      if (typeof options.workspacePath === 'string' && options.workspacePath !== '') {
-        const chosenCwd = options.workspacePath;
-        runServices.resolveCwd = () => chosenCwd;
-      }
+      runServices.resolveCwd = batchWorkspace(options.workspacePath);
       const promise = runImport({ zipPath, selectedIds, services: runServices })
-        .then((r) => {
-          for (const rec of idmap.records()) {
-            if (typeof rec.sessionId === 'string') importedIds.add(rec.sessionId);
-          }
-          return r;
-        })
         .catch(e => ({ error: String(e?.message ?? e) }));
       return { promise, status: () => progress.get() };
     },
-    importAndWait(zipPath, selectedIds) { return runImport({ zipPath, selectedIds, services }); },
-    startExport(sessionIds, outPath, options = {}) {
+    importAndWait(zipPath, selectedIds) {
+      return runImport({ zipPath, selectedIds, services: { ...services, resolveCwd: batchWorkspace() } });
+    },
+    startExport(sessionIds, outPath) {
       if (!caps.export) throw new Error('当前环境不能导出：' + (compat.join('；') || '缺少会话服务'));
       if (progress.get().running) throw new Error('已有任务在跑');
-      const importedSet = new Set(options.importedIds ?? [...importedIds]);
-      const promise = runExport({
-        sessionIds, outPath,
-        services: { ...services, isImported: id => importedSet.has(id), concurrency: governor.params.concurrency, governor },
-      })
-        .catch(e => ({ error: String(e?.message ?? e) }));
+      const promise = exportBatch(sessionIds, outPath).catch(e => ({ error: String(e?.message ?? e) }));
       return { promise, status: () => progress.get() };
     },
-    exportAndWait(sessionIds, outPath) {
-      return runExport({
-        sessionIds, outPath,
-        services: { ...services, isImported: id => importedIds.has(id), concurrency: governor.params.concurrency, governor },
-      });
-    },
-   // 会话列表，供导出与预览共用
-    async sessionRows() {
-      const sq = ctx.get?.('sessionQuery');
-      if (!sq?.listSessions) return [];
-      const records = await sq.listSessions();
-      const rows = records.map(r => {
-        const id = r.sessionId ?? r.header?.id;
-        return {
-          id,
-          title: '',
-          blank: false,
-          updatedAt: r.updatedAt ?? r.header?.createdAt ?? r.header?.updatedAt ?? 0,
-          imported: importedIds.has(id),
-          // 旧格式会话需要升级后才能读/导出：列表照常显示，导出失败时给出原因
-          migrationRequired: r.formatStatus === 'migration-required' || undefined,
-        };
-      }).filter(r => r.id);
-
-      // 标题来源按可靠性排：官方标题快照 > 翻日志 > 导入时记下的标题
-      const missing = [];
-      const sq2 = ctx.get?.('sessionQuery');
-      if (sq2?.readTitleSnapshots) {
-        for (let i = 0; i < rows.length; i += 50) {
-          const chunk = rows.slice(i, i + 50);
-          try {
-            const snaps = await sq2.readTitleSnapshots(chunk.map(r => r.id));
-            snaps.forEach((entry, k) => {
-              const t = entry?.value?.title ?? entry?.title;
-              if (typeof t === 'string' && t.trim() !== '') {
-                chunk[k].title = t.trim();
-                titleCache.set(chunk[k].id, t.trim());
-              }
-            });
-          } catch { /* 这一批读不到，走兜底 */ }
-        }
-      }
-      for (const row of rows) {
-        if (row.title === '') missing.push(row);
-      }
-
-      let cursor = 0;
-      const worker = async () => {
-        while (cursor < missing.length) {
-          const row = missing[cursor++];
-          const cached = titleCache.get(row.id);
-          if (cached !== undefined) { row.title = cached; continue; }
-          try {
-            const events = await readEventsFor(row.id);
-            let title = '';
-            let hasUser = false;
-            for (const e of events) {
-              if (e.type === 'session/title' && typeof e.data?.title === 'string') title = e.data.title;
-              if (e.type === 'user/message') hasUser = true;
-            }
-            // 一条用户消息都没有的会话就是刚开的新对话，DSH 还没来得及起标题
-            row.blank = !hasUser;
-            row.title = title;
-            if (title !== '') titleCache.set(row.id, title);
-          } catch { /* 读不到就留空 */ }
-          if (row.title === '') row.title = importedTitles.get(row.id) ?? '';
-        }
-      };
-      await Promise.all([worker(), worker(), worker(), worker()]);
-      return rows;
-    },
+    exportAndWait: exportBatch,
+    sessionRows: options => sessionRows(services, options),
+    sessionTitle: id => sessionTitle(services, id),
 
     // 缓存占用与清理，供设置页展示与手动触发
     async originalInfo() {
@@ -448,8 +363,8 @@ export async function apply(ctx, config) {
     status() { return lastProgress ?? progress.get(); },
     cancel() { progress.cancel(); },
     importedCount() { return idmap.size(); },
-    importedIds() { return [...importedIds]; },
-    isImported(sessionId) { return importedIds.has(sessionId); },
+    importedIds() { return [...idmap.bySession.keys()]; },
+    isImported(sessionId) { return idmap.bySession.has(sessionId); },
     // 保存配置：走官方编辑器，写回 profile 补丁并重启本插件
     async saveConfig(patch) {
       const entry = ctx.fiber?.entry;
@@ -463,10 +378,11 @@ export async function apply(ctx, config) {
         toolSummary: config.toolSummary,
         toolCalls: toolCallsEnabled,
         images: imagesEnabled,
+        beta: config.beta === true,
         tier: config.tier,
         ...patch,
       };
-      await editor.edit(entry, () => merged);
+      await editor.edit(entry, current => ({ ...current, ...merged }));
     },
     modes: () => readModes(),
     hasMode: async (id) => (await readModes()).some(r => r.id === id),
@@ -482,8 +398,8 @@ export async function apply(ctx, config) {
     },
     // 检查更新：唯一联网入口
     async updateCheck() {
-      const info = await checkLatest();
-      const install = await inspectInstall(process.env.DSH_PROFILE_DIR ?? join(dshHome, 'profiles', process.env.DSH_PROFILE ?? 'web'));
+      const info = await checkLatest({ includePrerelease: config.beta === true || VERSION.includes('-') });
+      const install = await inspectInstall(profileDir);
       if (!info.ok) return { ok: false, current: VERSION, error: info.error, errors: info.errors, linked: install.linked };
       return {
         ok: true,
@@ -505,7 +421,7 @@ export async function apply(ctx, config) {
       updatePromise = (async () => {
         setUpdate({ running: true, stage: 'checking', target: '', loaded: 0, total: null, percent: null, error: '', result: null });
         try {
-          const install = await inspectInstall(process.env.DSH_PROFILE_DIR ?? join(dshHome, 'profiles', process.env.DSH_PROFILE ?? 'web'));
+          const install = await inspectInstall(profileDir);
           if (install.linked && options.force !== true) {
             setUpdate({ running: false, stage: 'idle' });
             return {
@@ -515,7 +431,7 @@ export async function apply(ctx, config) {
               reason: '当前是本地开发链接，更新会覆盖成打包版本。确认覆盖请带上 force。',
             };
           }
-          const info = await checkLatest();
+          const info = await checkLatest({ includePrerelease: config.beta === true || VERSION.includes('-') });
           if (!info.ok) {
             setUpdate({ running: false, stage: 'error', error: info.error });
             return { ok: false, error: info.error, errors: info.errors };
@@ -537,7 +453,7 @@ export async function apply(ctx, config) {
             return { ok: false, error: got.error, errors: got.errors };
           }
           setUpdate({ stage: 'installing', loaded: got.bytes, total: got.bytes, percent: 100 });
-          const installed = await installPackage({ tgzPath: got.path, profile: process.env.DSH_PROFILE ?? 'web' });
+          const installed = await installPackage({ tgzPath: got.path, profile: profileName });
           if (!installed.ok) {
             setUpdate({ running: false, stage: 'error', error: '安装命令执行失败' });
             return { ok: false, error: '安装命令执行失败', command: installed.command, output: installed.output };
@@ -570,6 +486,7 @@ export async function apply(ctx, config) {
       toolSummary: config.toolSummary,
       toolCalls: toolCallsEnabled,
       images: imagesEnabled,
+      beta: config.beta === true,
       // 这里必须是配置原值（auto/低/中/高），不能是解析后的档位，否则界面会存回具体档位
       tier: config.tier,
       resolvedTier: tier,
