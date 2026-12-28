@@ -38,6 +38,7 @@ const workspaces = [makeWorkspace(WS)];
 
 const handlers = new Map();
 const fakeCtx = {
+  config: { dataDir: DATA, exportDir: OUT },
   get: (k) => {
     if (k === 'sessionPersistence') return persistence;
     if (k === 'connection') return fakeCtx.connection;
@@ -180,6 +181,8 @@ await ctx.fiber.dispose();
 const ok = scan.ok && cat.rows.length === FIX.count && modesOk && wsOk && badMode.ok === false
   && importOk && importFlagOk && onlyOk && list.rows.length === 3 && multiOk && oneOk
   && dlGone && expAll.bytes > 0 && revealShapeOk && revealBad.ok === false && capOk
-  && cfg2.ok && cfg3.ok === false && bad.ok === false;
+  && cfg2.ok && cfg3.ok === false && bad.ok === false
+  && fakeCtx.savedConfig?.dataDir === DATA && fakeCtx.savedConfig.exportDir === OUT
+  && fakeCtx.savedConfig.toolSummary === 'queries';
 console.log(ok ? 'ROUTES_TEST_OK' : 'ROUTES_TEST_FAIL');
 process.exit(ok ? 0 : 1);
