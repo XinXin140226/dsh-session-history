@@ -224,8 +224,8 @@ window.__ModuleLoader__.load({
 .dshsh-root ::selection{background:color-mix(in srgb,var(--dshsh-brand) 22%,transparent)}
 .dshsh-root h2,.dshsh-root h3,.dshsh-root p{margin:0}
 .dshsh-hero{position:relative;overflow:hidden;border:1px solid var(--dshsh-border);border-radius:22px;padding:24px;display:flex;align-items:flex-start;justify-content:space-between;gap:18px;background:var(--dshsh-bg1);background:linear-gradient(150deg,color-mix(in srgb,var(--dshsh-bg2) 88%,transparent),var(--dshsh-bg1));box-shadow:0 18px 50px rgb(0 0 0 / 8%)}
-.dshsh-hero::before{content:"";position:absolute;inset:-55% -12% auto auto;width:360px;height:360px;border-radius:50%;background:radial-gradient(circle,color-mix(in srgb,var(--dshsh-brand) 24%,transparent),transparent 68%);pointer-events:none}
-.dshsh-hero::after{content:"";position:absolute;inset:auto auto -60% -5%;width:300px;height:300px;border-radius:50%;background:radial-gradient(circle,color-mix(in srgb,var(--dshsh-ok) 12%,transparent),transparent 70%);pointer-events:none}
+.dshsh-hero::before{content:"";position:absolute;inset:-55% -12% auto auto;width:360px;height:360px;border-radius:50%;background:radial-gradient(circle,color-mix(in srgb,var(--dshsh-brand) 24%,transparent),transparent 68%);pointer-events:none;animation:dshsh-drift 16s ease-in-out infinite alternate;will-change:transform}
+.dshsh-hero::after{content:"";position:absolute;inset:auto auto -60% -5%;width:300px;height:300px;border-radius:50%;background:radial-gradient(circle,color-mix(in srgb,var(--dshsh-ok) 12%,transparent),transparent 70%);pointer-events:none;animation:dshsh-drift 21s ease-in-out infinite alternate-reverse;will-change:transform}
 .dshsh-hero>*{position:relative;z-index:1}
 .dshsh-hero-main{display:flex;align-items:flex-start;gap:14px;min-width:0}
 .dshsh-logo{width:48px;height:48px;border-radius:15px;display:grid;place-items:center;flex:none;color:#fff;background:var(--dshsh-brand);background:linear-gradient(140deg,var(--dshsh-brand),color-mix(in srgb,var(--dshsh-brand-2) 72%,#111));box-shadow:0 10px 24px color-mix(in srgb,var(--dshsh-brand) 28%,transparent)}
@@ -317,6 +317,8 @@ window.__ModuleLoader__.load({
 .dshsh-callout-warn{border-color:color-mix(in srgb,var(--dshsh-warn) 34%,transparent);background:color-mix(in srgb,var(--dshsh-warn) 9%,var(--dshsh-bg1));color:var(--dshsh-warn)}
 .dshsh-callout-info{border-color:color-mix(in srgb,var(--dshsh-brand) 22%,transparent);background:color-mix(in srgb,var(--dshsh-brand) 6%,var(--dshsh-bg1));color:var(--dshsh-text2)}
 .dshsh-progress{display:flex;flex-direction:column;gap:9px;padding:12px;border:1px solid var(--dshsh-border);border-radius:14px;background:color-mix(in srgb,var(--dshsh-bg2) 75%,transparent)}
+.dshsh-progress-top{display:flex;align-items:center;gap:14px}
+.dshsh-progress-top-copy{flex:1;min-width:0;display:flex;flex-direction:column;gap:9px}
 .dshsh-progress-head{display:flex;align-items:center;justify-content:space-between;gap:10px}
 .dshsh-progress-title{font-size:12.5px;font-weight:700}
 .dshsh-progress-pct{font-size:11.5px;font-weight:700;color:var(--dshsh-brand);font-variant-numeric:tabular-nums}
@@ -341,8 +343,9 @@ window.__ModuleLoader__.load({
 .dshsh-guide-num{width:26px;height:26px;border-radius:9px;display:grid;place-items:center;flex:none;background:var(--dshsh-bg2);border:1px solid var(--dshsh-border);color:var(--dshsh-text2);font-size:11.5px;font-weight:760}
 .dshsh-guide-step-title{display:flex;align-items:center;gap:7px;font-size:13px;font-weight:700}
 .dshsh-guide-step-text{margin-top:4px!important;font-size:12px;line-height:1.7;color:var(--dshsh-text2)}
-.dshsh-scrim{position:fixed;inset:0;z-index:1200;display:flex;align-items:center;justify-content:center;padding:20px;background:rgb(0 0 0 / 46%);animation:dshsh-fade .18s ease both}
-.dshsh-dialog{width:min(580px,100%);max-height:min(88vh,760px);overflow:auto;border:1px solid var(--dshsh-border);border-radius:20px;background:var(--dshsh-bg1);box-shadow:0 30px 90px rgb(0 0 0 / 35%);animation:dshsh-pop .26s cubic-bezier(.16,1,.3,1) both;outline:none}
+.dshsh-scrim{--dshsh-brand:var(--dsw-alias-brand-primary,var(--dsw-alias-state-business-primary,#4f6ef7));--dshsh-brand-2:var(--dsw-alias-state-business-primary,#4f6ef7);--dshsh-ok:var(--dsw-alias-state-success-primary,#1a9b69);--dshsh-warn:var(--dsw-alias-state-warn-primary,#d08a1e);--dshsh-err:var(--dsw-alias-state-error-primary,#d93025);--dshsh-border:var(--dsw-alias-border-l1,rgb(0 0 0 / 10%));--dshsh-border-2:var(--dsw-alias-border-l2,rgb(0 0 0 / 18%));--dshsh-bg1:var(--dsw-alias-bg-layer-1,#fff);--dshsh-bg2:var(--dsw-alias-bg-layer-2,#f5f6f8);--dshsh-bg3:var(--dsw-alias-bg-layer-3,#eceff4);--dshsh-text1:var(--dsw-alias-label-primary,#1f2329);--dshsh-text2:var(--dsw-alias-label-secondary,#5b6270);--dshsh-text3:var(--dsw-alias-label-tertiary,#8a919e);position:fixed;inset:0;z-index:1200;display:flex;align-items:center;justify-content:center;padding:20px;background:rgb(0 0 0 / 58%);animation:dshsh-fade .18s ease both}
+.dshsh-dialog{width:min(580px,100%);max-height:min(88vh,760px);overflow:auto;border:1px solid var(--dshsh-border-2);border-radius:20px;background-color:#232324;background-image:linear-gradient(var(--dshsh-bg1),var(--dshsh-bg1));color:var(--dshsh-text1);box-shadow:0 30px 90px rgb(0 0 0 / 45%);animation:dshsh-pop .26s cubic-bezier(.16,1,.3,1) both;outline:none}
+body:not([data-ds-dark-theme]) .dshsh-dialog{background-color:#fff}
 .dshsh-dialog-head{display:flex;align-items:flex-start;gap:12px;padding:20px 22px 12px}
 .dshsh-dialog-icon{width:38px;height:38px;border-radius:12px;display:grid;place-items:center;flex:none;color:var(--dshsh-brand);background:color-mix(in srgb,var(--dshsh-brand) 12%,var(--dshsh-bg1));border:1px solid color-mix(in srgb,var(--dshsh-brand) 20%,transparent)}
 .dshsh-dialog-title{font-size:17px;line-height:1.3;font-weight:740;letter-spacing:-.2px}
@@ -357,6 +360,38 @@ window.__ModuleLoader__.load({
 .dshsh-sidebar-bar{height:4px;border-radius:999px;background:var(--dshsh-bg2);overflow:hidden}
 .dshsh-sidebar-fill{height:100%;border-radius:inherit;background:var(--dshsh-brand);transition:width .25s ease}
 .dshsh-sr{position:absolute!important;width:1px!important;height:1px!important;padding:0!important;margin:-1px!important;overflow:hidden!important;clip:rect(0,0,0,0)!important;white-space:nowrap!important;border:0!important}
+.dshsh-tank{position:relative;width:156px;height:90px;flex:none;border-radius:14px;overflow:hidden;background:linear-gradient(180deg,color-mix(in srgb,var(--dshsh-brand) 12%,transparent),color-mix(in srgb,var(--dshsh-brand) 3%,transparent));box-shadow:inset 0 0 0 1px var(--dshsh-border-2)}
+.dshsh-tank.is-ok{background:linear-gradient(180deg,color-mix(in srgb,var(--dshsh-ok) 12%,transparent),color-mix(in srgb,var(--dshsh-ok) 3%,transparent))}
+.dshsh-tank.is-error{background:linear-gradient(180deg,color-mix(in srgb,var(--dshsh-err) 12%,transparent),color-mix(in srgb,var(--dshsh-err) 3%,transparent))}
+.dshsh-tank-water{position:absolute;left:0;right:0;bottom:0;height:var(--lvl,0%);transition:height 1.1s cubic-bezier(.22,.61,.36,1)}
+.dshsh-tank-water{background:linear-gradient(180deg,color-mix(in srgb,var(--dshsh-brand) 72%,transparent),var(--dshsh-brand))}
+.dshsh-tank.is-ok .dshsh-tank-water{background:linear-gradient(180deg,color-mix(in srgb,var(--dshsh-ok) 72%,transparent),var(--dshsh-ok))}
+.dshsh-tank.is-error .dshsh-tank-water{background:linear-gradient(180deg,color-mix(in srgb,var(--dshsh-err) 72%,transparent),var(--dshsh-err))}
+.dshsh-tank-deep{position:absolute;inset:0;overflow:hidden}
+.dshsh-wave{position:absolute;left:0;top:-6px;width:200%;height:7px;background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 120 8' preserveAspectRatio='none'%3E%3Cpath d='M0 4 Q15 0 30 4 T60 4 T90 4 T120 4 V8 H0Z' fill='rgba(255,255,255,.45)'/%3E%3C/svg%3E") repeat-x;background-size:60px 7px;animation:dshsh-wave 5.5s linear infinite}
+.dshsh-wave.w2{top:-4px;opacity:.45;animation-duration:8.5s;animation-direction:reverse}
+.dshsh-bubble{position:absolute;bottom:-8px;width:5px;height:5px;border-radius:50%;background:rgba(255,255,255,.55);opacity:0;animation:dshsh-bubble 7s ease-in infinite}
+.dshsh-bubble.b1{left:14%;animation-delay:0s}
+.dshsh-bubble.b2{left:32%;width:3px;height:3px;animation-delay:2.2s;animation-duration:9s}
+.dshsh-bubble.b3{left:55%;animation-delay:4.1s}
+.dshsh-bubble.b4{left:71%;width:7px;height:7px;animation-delay:1.3s;animation-duration:8s}
+.dshsh-bubble.b5{left:86%;width:4px;height:4px;animation-delay:5.4s;animation-duration:10s}
+.dshsh-fish{position:absolute;left:-34px;width:26px;height:13px;animation:dshsh-swim 12s linear infinite;will-change:transform;filter:drop-shadow(0 1px 2px rgb(0 0 0 / 18%))}
+.dshsh-fish.f1{bottom:14px}
+.dshsh-fish.f1 svg,.dshsh-fish.f3 svg{transform:scaleX(-1)}
+.dshsh-fish.f2{bottom:44px;animation-duration:16s;animation-delay:-7s;animation-name:dshsh-swim-reverse}
+.dshsh-fish.f3{bottom:68px;width:19px;height:10px;animation-duration:9.5s;animation-delay:-3.5s}
+.dshsh-fish svg{display:block;width:100%;height:100%;fill:rgba(255,255,255,.84)}
+.dshsh-tank-rays{position:absolute;inset:-30% -12%;pointer-events:none;opacity:.5;background:repeating-linear-gradient(104deg,rgb(255 255 255 / 7%) 0 9px,transparent 9px 30px);mix-blend-mode:soft-light;animation:dshsh-rays 11s ease-in-out infinite alternate}
+.dshsh-tank-shine{position:absolute;inset:0;pointer-events:none;background:linear-gradient(196deg,rgb(255 255 255 / 13%) 0%,transparent 32%)}
+.dshsh-tank-glass{position:absolute;inset:0;pointer-events:none;border-radius:14px;box-shadow:inset 0 0 0 1px rgba(255,255,255,.16),inset 0 18px 32px rgba(255,255,255,.06),inset 0 -12px 24px rgba(0,0,0,.10)}
+.dshsh-tank[data-motion="off"] *{animation-play-state:paused!important}
+@keyframes dshsh-wave{to{transform:translateX(60px)}}
+@keyframes dshsh-bubble{0%{transform:translateY(0);opacity:0}12%{opacity:.75}100%{transform:translateY(-104px);opacity:0}}
+@keyframes dshsh-swim{0%{transform:translateX(0)}100%{transform:translateX(320px)}}
+@keyframes dshsh-swim-reverse{0%{transform:translateX(320px)}100%{transform:translateX(0)}}
+@keyframes dshsh-rays{from{transform:translateX(-14px) rotate(-.4deg)}to{transform:translateX(14px) rotate(.4deg)}}
+@keyframes dshsh-drift{from{transform:translate3d(0,0,0) scale(1)}to{transform:translate3d(-18px,10px,0) scale(1.08)}}
 @keyframes dshsh-rise{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:translateY(0)}}
 @keyframes dshsh-pop{from{opacity:0;transform:translateY(10px) scale(.985)}to{opacity:1;transform:translateY(0) scale(1)}}
 @keyframes dshsh-fade{from{opacity:0}to{opacity:1}}
@@ -377,9 +412,15 @@ window.__ModuleLoader__.load({
 .dshsh-switch{align-self:flex-start}
 .dshsh-dialog-head,.dshsh-dialog-body,.dshsh-dialog-foot{padding-left:16px;padding-right:16px}
 .dshsh-dialog-title{font-size:16px}
+.dshsh-progress-top{flex-direction:column;align-items:stretch}
+.dshsh-tank{width:100%;height:76px}
+.dshsh-fish{animation-name:dshsh-swim}
+.dshsh-fish.f2{animation-name:dshsh-swim-reverse}
 }
 @media (prefers-reduced-motion:reduce){
 .dshsh-root *,.dshsh-root *::before,.dshsh-root *::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important;scroll-behavior:auto!important}
+.dshsh-wave,.dshsh-bubble,.dshsh-fish,.dshsh-tank-rays,.dshsh-hero::before,.dshsh-hero::after{animation:none!important}
+.dshsh-bubble{display:none}
 .dshsh-bar.is-indeterminate .dshsh-bar-fill{animation:none;width:100%;opacity:.45}
 .dshsh-bar-fill::after{animation:none;opacity:.35}
 .dshsh-scrim{backdrop-filter:none}
@@ -544,29 +585,33 @@ window.__ModuleLoader__.load({
       const detail = stage === 'downloading' && state?.total
         ? fmtSize(state.loaded ?? 0) + ' / ' + fmtSize(state.total)
         : '';
+      const tone = stage === 'error' ? 'error' : stage === 'done' ? 'ok' : 'busy';
       return h('div', { className: 'dshsh-progress', 'aria-live': 'polite' },
         h('div', { className: 'dshsh-progress-head' },
           h('span', { className: 'dshsh-progress-title' }, title),
           h('span', { className: 'dshsh-progress-pct' }, determinate ? pct + '%' : detail)),
-        h('div', { className: 'dshsh-stages' },
-          ...UPDATE_STAGES.map((item, index) => h('div', {
-            key: item.id,
-            className: cx('dshsh-stage', index < active ? 'is-done' : '', index === active ? 'is-active' : ''),
-          },
-          h('span', { className: 'dshsh-stage-dot' }),
-          h('span', null, item.label)))),
-        h('div', {
-          className: cx('dshsh-bar', determinate ? '' : 'is-indeterminate'),
-          role: 'progressbar',
-          'aria-label': title,
-          'aria-valuemin': 0,
-          'aria-valuemax': 100,
-          'aria-valuenow': determinate ? pct : undefined,
-          'aria-valuetext': title,
-        }, h('div', {
-          className: 'dshsh-bar-fill',
-          style: determinate ? { width: pct + '%' } : undefined,
-        })));
+        h('div', { className: 'dshsh-progress-top' },
+          h('div', { className: 'dshsh-progress-top-copy' },
+            h('div', { className: 'dshsh-stages' },
+              ...UPDATE_STAGES.map((item, index) => h('div', {
+                key: item.id,
+                className: cx('dshsh-stage', index < active ? 'is-done' : '', index === active ? 'is-active' : ''),
+              },
+              h('span', { className: 'dshsh-stage-dot' }),
+              h('span', null, item.label)))),
+            h('div', {
+              className: cx('dshsh-bar', determinate ? '' : 'is-indeterminate'),
+              role: 'progressbar',
+              'aria-label': title,
+              'aria-valuemin': 0,
+              'aria-valuemax': 100,
+              'aria-valuenow': determinate ? pct : undefined,
+              'aria-valuetext': title,
+            }, h('div', {
+              className: 'dshsh-bar-fill',
+              style: determinate ? { width: pct + '%' } : undefined,
+            }))),
+          h(Tank, { pct: determinate ? pct : 42, tone, label: title })));
     }
 
     function UpdatePanel({ version }) {
@@ -770,20 +815,113 @@ window.__ModuleLoader__.load({
           : null);
     }
 
+    function useSessionPage(rows, onlyImported = false) {
+      const [query, setQuery] = useState('');
+      const [page, setPage] = useState(0);
+      const filtered = useMemo(() => {
+        const q = query.trim().toLowerCase();
+        if (!q && !onlyImported) return rows;
+        return rows.filter(r => (!onlyImported || r.imported) && (!q || (r.title ?? '').toLowerCase().includes(q)));
+      }, [rows, query, onlyImported]);
+      const size = 60;
+      const pages = Math.ceil(filtered.length / size);
+      const pageRows = filtered.slice(page * size, (page + 1) * size);
+      const search = e => { setQuery(e.target.value); setPage(0); };
+      const pager = pages > 1 ? h('div', { className: 'dshsh-row' },
+        h(Btn, { size: 'sm', icon: 'chevronLeft', disabled: page === 0, onClick: () => setPage(Math.max(0, page - 1)) }, L('上一页', 'Prev')),
+        h('span', { className: 'dshsh-label' }, (page + 1) + ' / ' + pages),
+        h(Btn, { size: 'sm', disabled: page + 1 >= pages, onClick: () => setPage(Math.min(pages - 1, page + 1)) }, L('下一页', 'Next'))) : null;
+      return { query, search, filtered, pageRows, pager, setPage };
+    }
+
+    // 侧栏和导入页共享轮询，慢请求不重叠，空闲时不重复渲染。
+    const listeners = new Set();
+    let timer, polling = false, lastStatus = null;
+    async function pollTask() {
+      if (polling) return;
+      polling = true;
+      try {
+        const { status } = await getJson(API.status);
+        if (!status || (!status.running && !lastStatus?.running && status.finishedAt === lastStatus?.finishedAt)) return;
+        lastStatus = status;
+        for (const notify of listeners) notify(status);
+      } catch { /* 下次重试 */ }
+      finally { polling = false; }
+    }
+
+    function useTaskStatus() {
+      const [status, setStatus] = useState(lastStatus);
+      useEffect(() => {
+        listeners.add(setStatus);
+        pollTask();
+        if (listeners.size === 1) timer = setInterval(pollTask, 1200);
+        return () => {
+          listeners.delete(setStatus);
+          if (!listeners.size) clearInterval(timer);
+        };
+      }, []);
+      return status;
+    }
+
+    function taskPercent(status) {
+      const processed = status.done + (status.skipped ?? 0) + (status.failed ?? 0);
+      return status.total > 0 ? Math.min(100, Math.round(processed * 100 / status.total)) : 0;
+    }
+
+    // 迁移进度舱：水面对应真实百分比，气泡、游鱼和光束来自 dsh-our-free-model 的鱼缸动效。
+    // 鱼缸原实现是 MIT，版权 Ebony-Vinyl；这里只保留和进度有关的装饰，不引入新依赖。
+    function Tank({ pct, tone = 'busy', label }) {
+      const [visible, setVisible] = useState(true);
+      const tankRef = useRef(null);
+      useEffect(() => {
+        if (typeof IntersectionObserver !== 'function' || !tankRef.current) return undefined;
+        const observer = new IntersectionObserver(entries => setVisible(entries.some(entry => entry.isIntersecting)));
+        observer.observe(tankRef.current);
+        return () => observer.disconnect();
+      }, []);
+      if (pct === null || pct === undefined) return null;
+      const value = Math.max(0, Math.min(100, Math.round(pct)));
+      const fish = ['f1', 'f2', 'f3'].map(name => h('i', { className: 'dshsh-fish ' + name, key: name },
+        h('svg', { viewBox: '0 0 24 14' }, h('path', { d: 'M1 7c2.5-3.5 7-5 11-3.2L18.5 1v12L12 10.2C8 12 3.5 10.5 1 7zm16.4 0l5.1-3.4v6.8L17.4 7zM8.4 5.6a1 1 0 11-2 0 1 1 0 012 0z' }))));
+      const bubbles = ['b1', 'b2', 'b3', 'b4', 'b5'].map(name => h('i', { className: 'dshsh-bubble ' + name, key: name }));
+      return h('div', {
+        className: cx('dshsh-tank', tone === 'ok' ? 'is-ok' : tone === 'error' ? 'is-error' : ''),
+        ref: tankRef,
+        'data-motion': visible ? 'on' : 'off',
+        role: 'img',
+        'aria-label': label ?? (value + '%'),
+        style: { '--lvl': value + '%' },
+      },
+      h('div', { className: 'dshsh-tank-water' },
+        h('div', { className: 'dshsh-tank-deep' }, ...bubbles, ...fish),
+        h('i', { className: 'dshsh-wave w2' }),
+        h('i', { className: 'dshsh-wave w1' })),
+      h('i', { className: 'dshsh-tank-rays' }),
+      h('i', { className: 'dshsh-tank-shine' }),
+      h('div', { className: 'dshsh-tank-glass' }));
+    }
+
     function ProgressBar({ status }) {
       if (!status?.running) return null;
-      const pct = status.total > 0 ? Math.max(0, Math.min(100, Math.round((status.done / status.total) * 100))) : 0;
+      const pct = taskPercent(status);
+      const exporting = status.kind === 'export';
+      const title = exporting ? L('正在导出', 'Exporting') : L('正在导入', 'Importing');
+      const label = exporting ? L('导出进度', 'Export progress') : L('导入进度', 'Import progress');
+      const tankPct = status.total > 0 ? pct : 38;
       return h('div', { className: 'dshsh-progress', 'aria-live': 'polite' },
         h('div', { className: 'dshsh-progress-head' },
-          h('span', { className: 'dshsh-progress-title' }, L('正在导入', 'Importing')),
+          h('span', { className: 'dshsh-progress-title' }, title),
           h('span', { className: 'dshsh-progress-pct' }, status.total > 0 ? pct + '%' : L('处理中', 'Working'))),
-        h('div', { className: 'dshsh-row' },
-          h('span', { className: 'dshsh-label' }, status.done + ' / ' + status.total),
-          status.skipped ? h('span', { className: 'dshsh-label' }, L('跳过 ' + status.skipped, 'Skipped ' + status.skipped)) : null,
-          status.failed ? h('span', { className: 'dshsh-label dshsh-error-text' }, L('失败 ' + status.failed, 'Failed ' + status.failed)) : null),
-        h('div', { className: 'dshsh-bar', role: 'progressbar', 'aria-valuemin': 0, 'aria-valuemax': 100, 'aria-valuenow': status.total > 0 ? pct : undefined, 'aria-label': L('导入进度', 'Import progress') },
-          h('div', { className: 'dshsh-bar-fill', style: { width: pct + '%' } })),
-        status.currentTitle ? h('div', { className: 'dshsh-hint dshsh-path' }, status.currentTitle) : null);
+        h('div', { className: 'dshsh-progress-top' },
+          h('div', { className: 'dshsh-progress-top-copy' },
+            h('div', { className: 'dshsh-row' },
+              h('span', { className: 'dshsh-label' }, status.done + ' / ' + status.total),
+              status.skipped ? h('span', { className: 'dshsh-label' }, L('跳过 ' + status.skipped, 'Skipped ' + status.skipped)) : null,
+              status.failed ? h('span', { className: 'dshsh-label dshsh-error-text' }, L('失败 ' + status.failed, 'Failed ' + status.failed)) : null),
+            h('div', { className: cx('dshsh-bar', status.total > 0 ? '' : 'is-indeterminate'), role: 'progressbar', 'aria-valuemin': 0, 'aria-valuemax': 100, 'aria-valuenow': status.total > 0 ? pct : undefined, 'aria-label': label },
+              h('div', { className: 'dshsh-bar-fill', style: status.total > 0 ? { width: pct + '%' } : undefined })),
+            status.currentTitle ? h('div', { className: 'dshsh-hint dshsh-path' }, status.currentTitle) : null),
+          h(Tank, { pct: tankPct, tone: status.failed ? 'error' : 'busy', label: title + ' ' + (status.total > 0 ? pct + '%' : '') })));
     }
 
     // 导入段
@@ -792,9 +930,8 @@ window.__ModuleLoader__.load({
       const [zipPath, setZipPath] = useState('');
       const [rows, setRows] = useState([]);
       const [picked, setPicked] = useState(() => new Set());
-      const [query, setQuery] = useState('');
-      const [page, setPage] = useState(0);
-      const [status, setStatus] = useState(null);
+      const { query, search, filtered, pageRows, pager, setPage } = useSessionPage(rows);
+      const status = useTaskStatus();
       const [busy, setBusy] = useState(false);
       const [error, setError] = useState('');
       const [result, setResult] = useState(null);
@@ -806,7 +943,6 @@ window.__ModuleLoader__.load({
       const [workspaces, setWorkspaces] = useState([]);
       const [workspacePath, setWorkspacePath] = useState(() => readPref());
       const [customPath, setCustomPath] = useState('');
-      const PAGE = 60;
 
       useEffect(() => {
         getJson(API.scan).then((d) => {
@@ -843,39 +979,13 @@ window.__ModuleLoader__.load({
         finally { setBusy(false); }
       }, []);
 
-      // 任务状态轮询。只认挂载之后开始的任务，避免一进页面就显示上次的结果
+      // 只显示本次挂载后发起的导入；切换文件后不反复弹出旧结果。
       const mountedAt = useMemo(() => Date.now(), []);
       useEffect(() => {
-        let alive = true;
-        const tick = async () => {
-          try {
-            const d = await getJson(API.status);
-            if (!alive) return;
-            setStatus(d.status);
-            if (d.status && !d.status.running && d.status.finishedAt && (d.status.startedAt ?? 0) > mountedAt) {
-              setResult({
-                done: d.status.done, failed: d.status.failed, skipped: d.status.skipped,
-                errors: d.status.errors ?? [], warnings: d.status.warnings ?? [],
-                images: d.status.images ?? 0, imageFailures: d.status.imageFailures ?? 0,
-                savedBytes: d.status.savedBytes ?? 0,
-                toolCalls: d.status.toolCalls ?? 0, toolFailures: d.status.toolFailures ?? 0,
-              });
-            }
-          } catch { /* 忽略单次失败 */ }
-        };
-        tick();
-        const timer = setInterval(tick, 900);
-        return () => { alive = false; clearInterval(timer); };
-      }, []);
-
-      const filtered = useMemo(() => {
-        const q = query.trim().toLowerCase();
-        if (q === '') return rows;
-        return rows.filter((r) => (r.title ?? '').toLowerCase().includes(q));
-      }, [rows, query]);
-
-      const pageRows = filtered.slice(page * PAGE, page * PAGE + PAGE);
-      const pages = Math.max(1, Math.ceil(filtered.length / PAGE));
+        if (status?.kind === 'import' && !status.running && status.finishedAt && status.startedAt >= mountedAt) {
+          setResult(status);
+        }
+      }, [status, mountedAt]);
 
       const toggle = (id) => {
         setPicked((prev) => {
@@ -893,11 +1003,12 @@ window.__ModuleLoader__.load({
             ...(presetId ? { presetId } : {}),
             ...(workspacePath ? { workspacePath } : {}),
           });
+          pollTask();
         } catch (e) { setError(e.message); }
       };
 
       const isPluginPack = rows.length > 0 && rows[0]?.kind === 'exchange';
-      const running = status?.running === true;
+      const running = status?.running === true && status.kind === 'import';
 
       const [dragging, setDragging] = useState(false);
       const [uploading, setUploading] = useState(false);
@@ -976,7 +1087,7 @@ window.__ModuleLoader__.load({
           h(CardHead, { step: 2, title: L('选择要导入的会话', 'Pick conversations'), hint: L('勾选后点下一步，导入时会保留原始时间、思考和工具记录。', 'Tick the chats you want. Original times, reasoning and tool records are kept.') }),
           h('div', { className: 'dshsh-row' },
             h('div', { className: 'dshsh-grow' },
-              h('input', { className: 'dshsh-input', value: query, placeholder: L('按标题搜索', 'Search by title'), onChange: (e) => { setQuery(e.target.value); setPage(0); } })),
+              h('input', { className: 'dshsh-input', value: query, placeholder: L('按标题搜索', 'Search by title'), onChange: search })),
             h('span', { className: 'dshsh-label' }, L('共 ' + filtered.length + ' 个', filtered.length + ' chats'))),
           h('div', { className: 'dshsh-row' },
             h(Btn, { size: 'sm', onClick: () => setPicked(new Set(filtered.map((r) => r.originId))) }, L('全选', 'Select all')),
@@ -992,10 +1103,7 @@ window.__ModuleLoader__.load({
                   h('div', { className: 'dshsh-item-meta' }, L(r.messageCount + ' 条消息', r.messageCount + ' messages') + (r.updatedAtMs ? ' · ' + fmtTime(r.updatedAtMs) : ''))),
                 r.pinned ? h('span', { className: 'dshsh-tag dshsh-tag-warn' }, L('置顶', 'Pinned')) : null);
             })),
-          pages > 1 ? h('div', { className: 'dshsh-row' },
-            h(Btn, { size: 'sm', icon: 'chevronLeft', disabled: page === 0, onClick: () => setPage((p) => Math.max(0, p - 1)) }, L('上一页', 'Prev')),
-            h('span', { className: 'dshsh-label' }, (page + 1) + ' / ' + pages),
-            h(Btn, { size: 'sm', disabled: page + 1 >= pages, onClick: () => setPage((p) => Math.min(pages - 1, p + 1)) }, L('下一页', 'Next'))) : null) : null,
+          pager) : null,
         rows.length > 0 ? h('section', { className: 'dshsh-card' },
           h(CardHead, { step: 3, title: L('导入设置', 'Import settings'), hint: L('选好目标工作区和导入后的模式。', 'Choose where the chats go and which mode to use after import.') }),
           h('div', { className: 'dshsh-grid-2' },
@@ -1079,30 +1187,27 @@ window.__ModuleLoader__.load({
       const [busy, setBusy] = useState(false);
       const [error, setError] = useState('');
       const [done, setDone] = useState(null);
-      const [query, setQuery] = useState('');
       const [onlyImported, setOnlyImported] = useState(false);
+      const { query, search, filtered, pageRows, pager, setPage } = useSessionPage(rows, onlyImported);
+      const overLimit = picked.size > 300;
       const [revealMsg, setRevealMsg] = useState('');
       // bridge：Android 宿主桥；desktop：桌面系统命令；none：都不可用，只留「复制路径」
       const [revealCap, setRevealCap] = useState('none');
+      const status = useTaskStatus();
+      const running = status?.running === true && status.kind === 'export';
 
-      const load = useCallback(async (importedOnly) => {
-        setBusy(true); setError('');
-        try {
-          const d = await getJson(API.sessions + (importedOnly ? '?onlyImported=1' : ''));
+      // 列表本身已有 imported 标记，切换筛选不再请求一遍所有会话标题。
+      useEffect(() => {
+        let active = true;
+        setBusy(true);
+        getJson(API.sessions).then(d => {
+          if (!active) return;
           setRows(d.rows ?? []);
-          setPicked(new Set());
-          if (d.capabilities && typeof d.capabilities.reveal === 'string') setRevealCap(d.capabilities.reveal);
-        } catch (e) { setError(e.message); }
-        finally { setBusy(false); }
+          if (typeof d.capabilities?.reveal === 'string') setRevealCap(d.capabilities.reveal);
+        }).catch(e => { if (active) setError(e.message); })
+          .finally(() => { if (active) setBusy(false); });
+        return () => { active = false; };
       }, []);
-
-      useEffect(() => { load(false); }, [load]);
-
-      const filtered = useMemo(() => {
-        const q = query.trim().toLowerCase();
-        if (q === '') return rows;
-        return rows.filter((r) => (r.title ?? '').toLowerCase().includes(q));
-      }, [rows, query]);
 
       const doReveal = async (name) => {
         setRevealMsg('');
@@ -1155,21 +1260,23 @@ window.__ModuleLoader__.load({
           h(CardHead, { icon: 'download', title: L('选择要导出的会话', 'Pick sessions to export'), hint: L('导出的是标准 DeepSeek 数据包结构，别的工具也能读。', 'The zip follows the standard DeepSeek data-package layout, so other tools can read it too.') }),
           h('div', { className: 'dshsh-row' },
             h('div', { className: 'dshsh-grow' },
-              h('input', { className: 'dshsh-input', value: query, placeholder: L('按标题搜索', 'Search by title'), onChange: (e) => setQuery(e.target.value) })),
+              h('input', { className: 'dshsh-input', value: query, placeholder: L('按标题搜索', 'Search by title'), onChange: search })),
             h('label', { className: 'dshsh-row', style: { cursor: 'pointer', gap: 6 } },
               h('input', {
                 type: 'checkbox', className: 'dshsh-check',
                 checked: onlyImported,
-                onChange: (e) => { setOnlyImported(e.target.checked); load(e.target.checked); },
+                onChange: (e) => { setOnlyImported(e.target.checked); setPage(0); setPicked(new Set()); },
               }),
               h('span', { className: 'dshsh-label' }, L('只看导入的', 'Imported only')))),
           h('div', { className: 'dshsh-row' },
-            h(Btn, { size: 'sm', onClick: () => setPicked(new Set(filtered.map((r) => r.id))) }, L('全选', 'Select all')),
+            filtered.length <= 300
+              ? h(Btn, { size: 'sm', onClick: () => setPicked(new Set(filtered.map(r => r.id))) }, L('全选', 'Select all'))
+              : h(Btn, { size: 'sm', onClick: () => setPicked(prev => new Set([...prev, ...pageRows.map(r => r.id)])) }, L('选中本页', 'Select page')),
             h(Btn, { size: 'sm', onClick: () => setPicked(new Set()) }, L('清空', 'Clear')),
             h('span', { className: 'dshsh-label' }, L('共 ' + filtered.length + ' 个，已选 ' + picked.size, filtered.length + ' chats, ' + picked.size + ' selected'))),
           h('div', { className: 'dshsh-hint' }, L('注意：导入过的会话会按原始片段导出，提问、回复、思考、检索记录、内容提示、附件元数据和图片都在；DSH 里新聊的消息只保留文字、思考和图片；DSH 原生工具调用和命令结果不写进包。非图片附件官方原包本身也没有文件字节，只保留元数据。需要完整留档请保留 DeepSeek 官方原始导出包。', 'Note: imported sessions are exported from their original fragments, including prompts, replies, reasoning, search records, notices, attachment metadata and images. Messages written in DSH keep text, reasoning and images. Tool calls and command results made natively in DSH are not exported. The original DeepSeek export does not contain non-image file bytes either, only metadata. Keep the original DeepSeek export for full archiving.')),
           h('div', { className: 'dshsh-list' },
-            ...filtered.slice(0, 300).map((r) => h('label', { key: r.id, className: cx('dshsh-item', picked.has(r.id) ? 'is-picked' : '') },
+            ...pageRows.map((r) => h('label', { key: r.id, className: cx('dshsh-item', picked.has(r.id) ? 'is-picked' : '') },
               h('input', {
                 type: 'checkbox', className: 'dshsh-check', checked: picked.has(r.id),
                 onChange: () => setPicked((prev) => {
@@ -1184,11 +1291,14 @@ window.__ModuleLoader__.load({
                   : (r.title || (L('未命名会话', 'Untitled session') + ' · ' + String(r.id).slice(-8)))),
                 h('div', { className: 'dshsh-item-meta' }, fmtTime(r.updatedAt))),
               r.imported ? h('span', { className: 'dshsh-tag dshsh-tag-ok' }, L('导入', 'Imported')) : null))),
+          pager,
+          filtered.length > 300 || overLimit ? h('div', { className: 'dshsh-hint' }, L('每次最多导出 300 个会话，可跨页勾选。', 'Select up to 300 chats across pages.')) : null,
           h('div', { className: 'dshsh-row' },
-            h(Btn, { kind: 'primary', icon: 'download', busy: busy, disabled: picked.size === 0, onClick: run },
+            h(Btn, { kind: 'primary', icon: 'download', busy: busy, disabled: !picked.size || overLimit, onClick: run },
               busy ? L('导出中', 'Exporting') : L('导出已选 ' + picked.size + ' 个', 'Export ' + picked.size + ' selected')),
             done?.name && revealCap !== 'none' ? h(Btn, { icon: 'folder', onClick: () => doReveal(done.name) }, L('打开所在文件夹', 'Open folder')) : null,
             done?.path ? h(Btn, { icon: 'copy', onClick: () => doCopy(done.path) }, L('复制路径', 'Copy path')) : null),
+          running ? h(ProgressBar, { status }) : null,
           done ? h(Callout, { tone: done.failed ? 'warn' : 'success', icon: done.failed ? 'alert' : 'check' },
             done.saved
               ? L('已导出 ' + done.exported + ' 个，' + fmtSize(done.bytes) + '。文件在手机「下载/DSHA/」里：' + done.name,
@@ -1317,6 +1427,9 @@ window.__ModuleLoader__.load({
             tierBasis
               ? L('自动按设备判定，当前 ' + resolvedTierLabel + '（' + tierBasis + '）', 'Auto, now ' + resolvedTierLabel + ' (' + tierBasis + ')')
               : L('自动会按设备核数与可用内存选档，并在导入时按实测速度下调', 'Auto picks a tier from CPU cores and free memory, then steps down if the measured speed is low'))),
+        h('section', { className: 'dshsh-card' },
+          h(CardHead, { icon: 'refresh', title: L('更新通道', 'Update channel'), hint: L('保存后生效。测试版只在主动开启时出现。', 'Takes effect after save. Beta releases appear only when you opt in.') }),
+          toggle('beta', L('接收测试版', 'Beta updates'), L('开启后检查更新会包含 0.6.0-beta.1 这类测试版，正式版仍优先。', 'Include beta releases such as 0.6.0-beta.1 when checking for updates. Stable releases still win.'))),
         h(UpdatePanel, { version }),
         h('section', { className: 'dshsh-card dshsh-card-muted' },
           h(CardHead, { icon: 'folder', title: L('附件缓存', 'Attachment cache'), hint: L('看图时生成的临时文件。超过七天没用会自动清一次，也可以现在清。', 'Temporary files made while viewing images. Cleared automatically after seven days, or now.') }),
@@ -1382,22 +1495,9 @@ window.__ModuleLoader__.load({
 
     // 侧栏进度：任务跑起来时在底部动作位显示一条紧凑进度
     function SidebarProgress() {
-      const [status, setStatus] = useState(null);
-      useEffect(() => {
-        let alive = true;
-        const tick = async () => {
-          try {
-            const d = await getJson(API.status);
-            if (alive) setStatus(d.status ?? null);
-          } catch { /* 忽略单次失败 */ }
-        };
-        tick();
-        const timer = setInterval(tick, 1500);
-        return () => { alive = false; clearInterval(timer); };
-      }, []);
-
+      const status = useTaskStatus();
       if (!status?.running) return null;
-      const pct = status.total > 0 ? Math.max(0, Math.min(100, Math.round((status.done / status.total) * 100))) : 0;
+      const pct = taskPercent(status);
       const isExport = status.kind === 'export';
       return h('div', {
         className: 'dshsh-sidebar',
